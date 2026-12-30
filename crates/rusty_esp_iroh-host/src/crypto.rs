@@ -75,7 +75,7 @@ impl quic::Algorithm for Aes128GcmQuic {
     }
 
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn quic::HeaderProtectionKey> {
-        Box::new(AesHeaderProtectionKey(key))
+        Box::new(AesHeaderProtectionKey::new(&key))
     }
 
     fn aead_key_len(&self) -> usize {
@@ -84,7 +84,12 @@ impl quic::Algorithm for Aes128GcmQuic {
 }
 
 /// QUIC header protection with AES-ECB (RFC 9001 §5.4.3).
-struct AesHeaderProtectionKey(AeadKey);
+///
+/// Holds the expanded key: every packet sent and every packet received is
+/// masked with one block under it, and expanding it costs several times that
+/// block. `aes` is built with `zeroize`, so the schedule is wiped on drop as
+/// the `AeadKey` it came from is.
+struct AesHeaderProtectionKey(aes::Aes128);
 
 impl quic::HeaderProtectionKey for AesHeaderProtectionKey {
     fn encrypt_in_place(
@@ -116,11 +121,15 @@ impl quic::HeaderProtectionKey for AesHeaderProtectionKey {
 }
 
 impl AesHeaderProtectionKey {
+    fn new(key: &AeadKey) -> Self {
+        use aes::cipher::generic_array::GenericArray;
+        Self(aes::Aes128::new(GenericArray::from_slice(key.as_ref())))
+    }
+
     fn mask(&self, sample: &[u8]) -> [u8; 5] {
         use aes::cipher::generic_array::GenericArray;
-        let cipher = aes::Aes128::new(GenericArray::from_slice(self.0.as_ref()));
         let mut block = GenericArray::clone_from_slice(sample);
-        cipher.encrypt_block(&mut block);
+        self.0.encrypt_block(&mut block);
         let mut mask = [0u8; 5];
         mask.copy_from_slice(&block[..5]);
         mask
@@ -272,6 +281,43 @@ mod tests {
         );
         assert_eq!(p.kx_groups.len(), 1);
         assert_eq!(p.kx_groups[0].name(), rustls::NamedGroup::X25519);
+    }
+
+    /// RFC 9001 Appendix A.2 and A.3: the client's and the server's Initial
+    /// samples and the masks they give, one key used for many packets.
+    #[test]
+    fn header_masks_are_the_rfcs() {
+        let keys = quic::Keys::initial(
+            quic::Version::V1,
+            QUIC_AES_128_GCM,
+            &Aes128GcmQuic,
+            &[0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08],
+            rustls::Side::Client,
+        );
+        let sample_c = [
+            0xd1, 0xb1, 0xc9, 0x8d, 0xd7, 0x68, 0x9f, 0xb8, 0xec, 0x11, 0xd2, 0x42, 0xb1, 0x23,
+            0xdc, 0x9b,
+        ];
+        let sample_s = [
+            0x2c, 0xd0, 0x99, 0x1c, 0xd2, 0x5b, 0x0a, 0xac, 0x40, 0x6a, 0x58, 0x16, 0xb6, 0x39,
+            0x41, 0x00,
+        ];
+        for _ in 0..3 {
+            // A.2: mask 437b9aec36 turns c3 | 00000002 into c0 | 7b9aec34
+            let (mut first, mut pn) = (0xc3u8, [0u8, 0, 0, 2]);
+            keys.local
+                .header
+                .encrypt_in_place(&sample_c, &mut first, &mut pn)
+                .unwrap();
+            assert_eq!((first, pn), (0xc0, [0x7b, 0x9a, 0xec, 0x34]));
+            // A.3: mask 2ec0d8356a turns c1 | 0001 into cf | c0d9
+            let (mut first, mut pn) = (0xcfu8, [0xc0u8, 0xd9]);
+            keys.remote
+                .header
+                .decrypt_in_place(&sample_s, &mut first, &mut pn)
+                .unwrap();
+            assert_eq!((first, pn), (0xc1, [0, 1]));
+        }
     }
 
     #[test]
