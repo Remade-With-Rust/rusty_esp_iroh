@@ -43,6 +43,7 @@ pub struct WireAssertion {
     /// Unix seconds.
     pub expires_at: u64,
     /// 64-byte low-s signature.
+    #[serde(with = "crate::octets")]
     pub sig: Vec<u8>,
 }
 
@@ -88,12 +89,13 @@ pub enum Request {
     /// Live counters.
     Telemetry,
     /// Install an owner-signed adoption (the encoded `Adoption` bytes).
-    Adopt(Vec<u8>),
+    Adopt(#[serde(with = "crate::octets")] Vec<u8>),
     /// Invoke a capability by its manifest tag with opaque arguments.
     Call {
         /// Capability tag, as in the manifest.
         capability: String,
         /// Postcard-encoded arguments, capability-specific.
+        #[serde(with = "crate::octets")]
         args: Vec<u8>,
     },
     /// The device's current rendezvous ticket (text form).
@@ -158,8 +160,10 @@ pub enum Response {
     /// To [`Request::Manifest`].
     Manifest {
         /// `rusty_esp_core::capability::Manifest::encode` bytes.
+        #[serde(with = "crate::octets")]
         bytes: Vec<u8>,
         /// `rusty_esp_mid_core::manifest::sign_manifest` signature.
+        #[serde(with = "crate::octets")]
         sig: Vec<u8>,
         /// The device DID the signature verifies under.
         did: String,
@@ -172,7 +176,7 @@ pub enum Response {
         roster_version: u32,
     },
     /// To [`Request::Call`]: capability-specific result bytes.
-    Result(Vec<u8>),
+    Result(#[serde(with = "crate::octets")] Vec<u8>),
     /// To [`Request::Ticket`].
     Ticket(String),
     /// Any failure.
@@ -205,8 +209,10 @@ pub struct NeighbourInfo {
     /// How it reaches the bridge: `espnow`, `lora`, ...
     pub reach: String,
     /// Its manifest, canonical bytes.
+    #[serde(with = "crate::octets")]
     pub manifest: Vec<u8>,
     /// The neighbour's signature over `manifest`.
+    #[serde(with = "crate::octets")]
     pub sig: Vec<u8>,
     /// Bridge-clock microseconds since the last authenticated frame.
     pub last_seen_us: u64,
