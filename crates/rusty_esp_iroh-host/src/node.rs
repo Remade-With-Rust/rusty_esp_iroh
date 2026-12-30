@@ -870,7 +870,13 @@ impl ProtocolHandler for Media {
                     None => break true,
                 },
             };
-            let sent = if HEADER_LEN + payload.len() <= alpn::MAX_MEDIA_DATAGRAM {
+            // The path may hold less than `MAX_MEDIA_DATAGRAM`: until QUIC has
+            // discovered a larger MTU (which a socket that may fragment, as
+            // the ESP32's, never does) a datagram is some 30 bytes short of it.
+            let len = HEADER_LEN + payload.len();
+            let sent = if len <= alpn::MAX_MEDIA_DATAGRAM
+                && connection.max_datagram_size().is_some_and(|m| len <= m)
+            {
                 let packet =
                     crate::frame::datagram(&header, &payload).map_err(AcceptError::from_err)?;
                 connection.send_datagram(packet).is_ok()

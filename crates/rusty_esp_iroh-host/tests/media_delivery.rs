@@ -1,18 +1,20 @@
 //! What a media subscription owes its two ends: every packet arrives,
-//! whichever is the last, and a node that stalls
+//! whatever its size and whichever is the last, and a node that stalls
 //! cannot hold a subscriber past the time it gave.
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use iroh::endpoint::{Connection, presets};
+use iroh::endpoint::{Connection, QuicTransportConfig, presets};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, EndpointAddr};
 use rusty_esp_iroh_core::alpn;
 use rusty_esp_iroh_core::esp_core::capability::{Chip, Manifest};
 use rusty_esp_iroh_core::esp_core::hal::host::{InsecureTestRng, MemoryKv};
-use rusty_esp_iroh_core::media::{FLAG_KEY, PacketHeader, Subscribe};
+use rusty_esp_iroh_core::media::{FLAG_KEY, HEADER_LEN, PacketHeader, Subscribe};
+use rusty_esp_iroh_core::rpc;
 use rusty_esp_iroh_host::client::endpoint_addr;
 use rusty_esp_iroh_host::{Client, MediaSource, Node, NodeConfig, NodeIdentity};
 
@@ -80,6 +82,76 @@ async fn node_with(sizes: Vec<usize>, linger: Duration) -> (Node, EndpointAddr) 
     let ticket = node.refresh_ticket(&[IpAddr::V4(Ipv4Addr::LOCALHOST)]);
     let addr = endpoint_addr(&ticket).unwrap();
     (node, addr)
+}
+
+/// Header and payload together just under `MAX_MEDIA_DATAGRAM`: more than a
+/// QUIC datagram holds on a path whose MTU is not known to be over 1200.
+#[tokio::test(flavor = "current_thread")]
+async fn a_packet_too_big_for_the_path_goes_as_a_stream() {
+    let size = alpn::MAX_MEDIA_DATAGRAM - HEADER_LEN;
+    let (node, addr) = node_with(vec![size], Duration::from_secs(2)).await;
+    let client = Client::bind(None, None, false).await.unwrap();
+    for round in 0..5 {
+        let seen = client
+            .subscribe(&addr, &ANY, 1, Duration::from_secs(5), |_, p| {
+                assert_eq!(p.len(), size);
+            })
+            .await
+            .unwrap();
+        assert_eq!(seen.received, 1, "round {round}");
+    }
+    let c = &node.state().counters;
+    assert_eq!(c.media_send_errors.load(Ordering::Relaxed), 0);
+    client.close().await;
+    node.shutdown().await;
+}
+
+/// A subscriber that takes only small datagrams, or none: the node finds out
+/// per connection, and what does not fit goes as a stream. The limit is the
+/// subscriber's own here, so the test does not wait on MTU discovery.
+#[tokio::test(flavor = "current_thread")]
+async fn a_datagram_limit_of_the_subscriber_is_kept() {
+    let sizes = [900 - HEADER_LEN, 300, alpn::MAX_MEDIA_DATAGRAM - HEADER_LEN];
+    let (node, addr) = node_with(sizes.to_vec(), Duration::ZERO).await;
+    for (limit, as_datagrams) in [(Some(600), 1), (None, 0)] {
+        let transport = QuicTransportConfig::builder()
+            .datagram_receive_buffer_size(limit)
+            .build();
+        let endpoint = Endpoint::builder(presets::Empty)
+            .crypto_provider(Arc::new(rusty_esp_iroh_host::crypto::provider()))
+            .relay_mode(iroh::RelayMode::Disabled)
+            .transport_config(transport)
+            .bind()
+            .await
+            .unwrap();
+        let conn = endpoint.connect(addr.clone(), alpn::MEDIA).await.unwrap();
+        let (mut send, _recv) = conn.open_bi().await.unwrap();
+        let ask = rpc::encode_frame(&ANY).unwrap();
+        send.write_all(&ask).await.unwrap();
+        send.finish().unwrap();
+        let mut got = Vec::new();
+        for _ in 0..sizes.len() - as_datagrams {
+            let uni = tokio::time::timeout(Duration::from_secs(5), conn.accept_uni());
+            let mut uni = uni
+                .await
+                .expect("a stream for each packet too big")
+                .unwrap();
+            let bytes = uni.read_to_end(alpn::MAX_MEDIA_PACKET).await.unwrap();
+            got.push(bytes.len() - HEADER_LEN);
+        }
+        for _ in 0..as_datagrams {
+            let bytes = conn.read_datagram().await.unwrap();
+            got.push(bytes.len() - HEADER_LEN);
+        }
+        got.sort_unstable();
+        let mut want = sizes;
+        want.sort_unstable();
+        assert_eq!(got, want, "limit {limit:?}");
+        endpoint.close().await;
+    }
+    let c = &node.state().counters;
+    assert_eq!(c.media_send_errors.load(Ordering::Relaxed), 0);
+    node.shutdown().await;
 }
 
 /// A source that ends has still sent its last frames.
