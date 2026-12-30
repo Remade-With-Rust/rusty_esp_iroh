@@ -738,18 +738,15 @@ impl ProtocolHandler for Sidecar {
         let uuid = sidecar::device_uuid(&self.0.did);
         let node_id = self.0.identity.endpoint_id().to_string();
         let info = self.0.sidecar_info(&node_id, &[], &uuid);
-        let neighbours = self
-            .0
-            .neighbours
-            .as_ref()
-            .map(|n| n.neighbours())
-            .unwrap_or_default();
-        let reply = sidecar::handle(
+        let reply = sidecar::handle_with(
             &request,
             &info,
             Some((&self.0.manifest, &self.0.manifest_sig)),
             Some(&ticket),
-            &neighbours,
+            || {
+                let table = self.0.neighbours.as_ref();
+                table.map(|n| n.neighbours()).unwrap_or_default()
+            },
         );
         self.0.counters.sidecar.fetch_add(1, Ordering::Relaxed);
         send.write_all(&reply)
