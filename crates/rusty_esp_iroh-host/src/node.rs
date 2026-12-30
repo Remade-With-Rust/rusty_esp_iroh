@@ -16,7 +16,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bytes::Bytes;
 use iroh::Endpoint;
 use iroh::endpoint::Connection;
 use iroh::endpoint::presets;
@@ -855,7 +854,6 @@ impl ProtocolHandler for Media {
         });
         let closed = connection.closed();
         tokio::pin!(closed);
-        let mut buf = Vec::new();
         loop {
             let (header, payload) = tokio::select! {
                 _ = &mut closed => break,
@@ -864,17 +862,14 @@ impl ProtocolHandler for Media {
                     None => break,
                 },
             };
-            buf.clear();
-            buf.resize(HEADER_LEN, 0);
-            header
-                .encode(&mut buf[..HEADER_LEN])
-                .map_err(AcceptError::from_err)?;
-            buf.extend_from_slice(&payload);
-            let sent = if buf.len() <= alpn::MAX_MEDIA_DATAGRAM {
-                connection
-                    .send_datagram(Bytes::copy_from_slice(&buf))
-                    .is_ok()
+            let sent = if HEADER_LEN + payload.len() <= alpn::MAX_MEDIA_DATAGRAM {
+                let packet =
+                    crate::frame::datagram(&header, &payload).map_err(AcceptError::from_err)?;
+                connection.send_datagram(packet).is_ok()
             } else {
+                let mut buf = vec![0u8; HEADER_LEN];
+                header.encode(&mut buf).map_err(AcceptError::from_err)?;
+                buf.extend_from_slice(&payload);
                 match connection.open_uni().await {
                     Ok(mut uni) => uni.write_all(&buf).await.is_ok() && uni.finish().is_ok(),
                     Err(_) => false,

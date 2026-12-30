@@ -18,6 +18,7 @@ pub use rusty_esp_iroh_core as core;
 pub mod client;
 pub mod crypto;
 pub mod error;
+mod frame;
 pub mod identity;
 pub mod mjpeg;
 pub mod node;
