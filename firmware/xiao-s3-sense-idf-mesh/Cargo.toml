@@ -41,6 +41,29 @@ panic = "abort"
 [profile.release.package.rustls]
 opt-level = "z"
 
+# Every byte a node sends or receives goes through these crates. At "z" the
+# AES rounds and the GHASH multiply are cut into shared out-of-line pieces;
+# at 3 a packet takes a fifth fewer instructions, for about 4 KB of flash
+# (docs/LEDGER.md, 2026-12-30). The rest of the image stays at "z".
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.cipher]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.universal-hash]
+opt-level = 3
+[profile.release.package.generic-array]
+opt-level = 3
+[profile.release.package.inout]
+opt-level = 3
+
 [profile.dev]
 debug = true
 opt-level = "z"
