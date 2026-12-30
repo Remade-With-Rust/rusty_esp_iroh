@@ -379,20 +379,23 @@ impl Client {
                 on_packet(&h, &bytes[HEADER_LEN..]);
             }
         };
-        while counter.received < max_packets {
+        // A closed connection still hands out what had arrived: each kind is
+        // read until it too says closed.
+        let (mut datagrams, mut streams) = (true, true);
+        while counter.received < max_packets && (datagrams || streams) {
             tokio::select! {
                 () = &mut deadline => break,
-                d = conn.read_datagram() => match d {
+                d = conn.read_datagram(), if datagrams => match d {
                     Ok(bytes) => handle(&bytes, &mut counter),
-                    Err(_) => break,
+                    Err(_) => datagrams = false,
                 },
-                u = conn.accept_uni() => match u {
+                u = conn.accept_uni(), if streams => match u {
                     Ok(mut uni) => {
                         if let Ok(bytes) = uni.read_to_end(alpn::MAX_MEDIA_PACKET).await {
                             handle(&bytes, &mut counter);
                         }
                     }
-                    Err(_) => break,
+                    Err(_) => streams = false,
                 },
             }
         }

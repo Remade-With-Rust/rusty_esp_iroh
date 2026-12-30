@@ -11,6 +11,7 @@
 //! The node is `std` and runs unchanged on the host and on ESP-IDF; what a
 //! chip adds (NVS, Wi-Fi, SNTP, mDNS) lives in `rusty_esp_iroh-esp`.
 
+use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -765,6 +766,11 @@ impl Drop for LiveGuard<'_> {
     }
 }
 
+/// Frames a source that ended is waited for: the last ones, sent as streams.
+const TAIL_STREAMS: usize = 8;
+/// How long it is waited for.
+const TAIL_PATIENCE: Duration = Duration::from_secs(5);
+
 struct Media {
     state: Arc<DeviceState>,
     factory: Option<MediaFactory>,
@@ -854,12 +860,14 @@ impl ProtocolHandler for Media {
         });
         let closed = connection.closed();
         tokio::pin!(closed);
-        loop {
+        let room = connection.datagram_send_buffer_space();
+        let mut unread = VecDeque::with_capacity(TAIL_STREAMS);
+        let ended = loop {
             let (header, payload) = tokio::select! {
-                _ = &mut closed => break,
+                _ = &mut closed => break false,
                 next = rx.recv() => match next {
                     Some(pkt) => pkt,
-                    None => break,
+                    None => break true,
                 },
             };
             let sent = if HEADER_LEN + payload.len() <= alpn::MAX_MEDIA_DATAGRAM {
@@ -871,7 +879,13 @@ impl ProtocolHandler for Media {
                     crate::frame::stream(&header, payload).map_err(AcceptError::from_err)?;
                 match connection.open_uni().await {
                     Ok(mut uni) => {
-                        uni.write_all_chunks(&mut chunks).await.is_ok() && uni.finish().is_ok()
+                        let ok =
+                            uni.write_all_chunks(&mut chunks).await.is_ok() && uni.finish().is_ok();
+                        if unread.len() == TAIL_STREAMS {
+                            unread.pop_front();
+                        }
+                        unread.push_back(uni);
+                        ok
                     }
                     Err(_) => false,
                 }
@@ -886,6 +900,22 @@ impl ProtocolHandler for Media {
                     .counters
                     .media_send_errors
                     .fetch_add(1, Ordering::Relaxed);
+            }
+        };
+        if ended {
+            // Returning drops the connection, and with it whatever is still
+            // queued or unacknowledged: the last frames of a source that ends.
+            let delivered = async {
+                for uni in &unread {
+                    let _ = uni.stopped().await;
+                }
+                while connection.datagram_send_buffer_space() < room {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                _ = &mut closed => {}
+                _ = tokio::time::timeout(TAIL_PATIENCE, delivered) => {}
             }
         }
         drop(rx);
