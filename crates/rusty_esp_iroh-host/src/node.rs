@@ -867,11 +867,12 @@ impl ProtocolHandler for Media {
                     crate::frame::datagram(&header, &payload).map_err(AcceptError::from_err)?;
                 connection.send_datagram(packet).is_ok()
             } else {
-                let mut buf = vec![0u8; HEADER_LEN];
-                header.encode(&mut buf).map_err(AcceptError::from_err)?;
-                buf.extend_from_slice(&payload);
+                let mut chunks =
+                    crate::frame::stream(&header, payload).map_err(AcceptError::from_err)?;
                 match connection.open_uni().await {
-                    Ok(mut uni) => uni.write_all(&buf).await.is_ok() && uni.finish().is_ok(),
+                    Ok(mut uni) => {
+                        uni.write_all_chunks(&mut chunks).await.is_ok() && uni.finish().is_ok()
+                    }
                     Err(_) => false,
                 }
             };

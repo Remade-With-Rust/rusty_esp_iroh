@@ -15,6 +15,15 @@ pub(crate) fn datagram(header: &PacketHeader, payload: &[u8]) -> Result<Bytes> {
     Ok(Bytes::from(out))
 }
 
+/// Header and payload as the two chunks of one uni-stream. The frame itself
+/// is handed over, not copied: QUIC keeps it until it is acknowledged, where
+/// a write from a slice would have made it a copy to keep.
+pub(crate) fn stream(header: &PacketHeader, payload: Vec<u8>) -> Result<[Bytes; 2]> {
+    let mut head = [0u8; HEADER_LEN];
+    header.encode(&mut head)?;
+    Ok([Bytes::copy_from_slice(&head), Bytes::from(payload)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28,7 +37,7 @@ mod tests {
     }
 
     #[test]
-    fn a_datagram_carries_the_bytes_one_buffer_did() {
+    fn both_shapes_carry_the_bytes_one_buffer_did() {
         for n in [0usize, 1, 23, 24, 900, 1175, 1176, 1177, 40_003] {
             let payload: Vec<u8> = (0..n).map(|i| (i * 31 + 7) as u8).collect();
             let header = PacketHeader {
@@ -40,6 +49,10 @@ mod tests {
             };
             let want = one_buffer(&header, &payload);
             assert_eq!(datagram(&header, &payload).unwrap(), want);
+            // a payload with room to spare, as a source that grew it leaves
+            let mut roomy = Vec::with_capacity(n * 2 + 3);
+            roomy.extend_from_slice(&payload);
+            assert_eq!(stream(&header, roomy).unwrap().concat(), want);
         }
     }
 }
