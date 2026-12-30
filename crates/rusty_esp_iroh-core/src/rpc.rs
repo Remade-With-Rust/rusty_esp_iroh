@@ -311,8 +311,12 @@ pub fn authorize<const N: usize>(
         }
         None => None,
     };
-    let owner_did = pin.and_then(|p| Did::from_pubkey(&p.genesis_pubkey).ok());
-    let is_owner = matches!((caller_did, owner_did), (Some(c), Some(o)) if c == o);
+    // Compared as bytes. A caller DID got here through `Did::parse`, which
+    // checks its point, so a pin equal to it is a valid key too; decompressing
+    // the pin as well (a square root mod p) would answer nothing more, and an
+    // anonymous request has nobody to compare it with.
+    let is_owner =
+        matches!((&caller_did, pin), (Some(c), Some(p)) if *c.pubkey() == p.genesis_pubkey);
     match env.request.access() {
         Access::Public => Ok(Caller {
             did: caller_did,
@@ -322,7 +326,7 @@ pub fn authorize<const N: usize>(
             if caller_did.is_none() {
                 return Err(RpcError::Unauthorized);
             }
-            if is_owner || (owner_did.is_none() && matches!(env.request, Request::Adopt(_))) {
+            if is_owner || (matches!(env.request, Request::Adopt(_)) && !names_an_owner(pin)) {
                 Ok(Caller {
                     did: caller_did,
                     is_owner,
@@ -332,6 +336,12 @@ pub fn authorize<const N: usize>(
             }
         }
     }
+}
+
+/// Whether `pin` holds a usable owner key: with none, a device may still be
+/// adopted.
+fn names_an_owner(pin: Option<&OwnerPin>) -> bool {
+    pin.is_some_and(|p| Did::from_pubkey(&p.genesis_pubkey).is_ok())
 }
 
 #[cfg(test)]
@@ -393,6 +403,100 @@ mod tests {
         let body = [99u8, 0, 0];
         assert!(decode_body::<Request>(&body).is_err());
         assert_eq!(RpcError::from(Error::InvalidFormat), RpcError::Malformed);
+    }
+
+    /// The rule as it was written first: the pin parsed on every request.
+    fn authorize_by_did(
+        env: &Envelope,
+        my_did: &str,
+        pin: Option<&OwnerPin>,
+        now: Option<u64>,
+        window: &mut NonceWindow<16>,
+    ) -> core::result::Result<Caller, RpcError> {
+        let caller_did = match &env.assertion {
+            Some(wire) => {
+                let a = wire.as_assertion().map_err(|_| RpcError::Malformed)?;
+                Some(a.verify(my_did, now, window)?)
+            }
+            None => None,
+        };
+        let owner_did = pin.and_then(|p| Did::from_pubkey(&p.genesis_pubkey).ok());
+        let is_owner = matches!((caller_did, owner_did), (Some(c), Some(o)) if c == o);
+        let caller = Caller {
+            did: caller_did,
+            is_owner,
+        };
+        if env.request.access() == Access::Public {
+            return Ok(caller);
+        }
+        if caller_did.is_none() {
+            return Err(RpcError::Unauthorized);
+        }
+        if is_owner || (owner_did.is_none() && matches!(env.request, Request::Adopt(_))) {
+            Ok(caller)
+        } else {
+            Err(RpcError::Denied)
+        }
+    }
+
+    #[test]
+    fn the_pin_compared_as_bytes_gives_the_same_verdicts() {
+        let owner = DeviceKey::from_seed_for_tests("owner", "hub");
+        let stranger = DeviceKey::from_seed_for_tests("stranger", "x");
+        let device = DeviceKey::from_seed_for_tests("device", "janus");
+        let my = did_string(&device);
+        let pin_of = |genesis_pubkey| {
+            Some(OwnerPin {
+                genesis_pubkey,
+                roster_version: 1,
+            })
+        };
+        // the owner; the owner's x with the other y; no point at all; a blank
+        let mut other_y = *owner.did().pubkey();
+        other_y[0] ^= 1;
+        let mut off_curve = [0xFF; 33];
+        off_curve[0] = 2;
+        let pins = [
+            None,
+            pin_of(*owner.did().pubkey()),
+            pin_of(other_y),
+            pin_of(off_curve),
+            pin_of([0; 33]),
+        ];
+        let requests = [
+            Request::Ping,
+            Request::Telemetry,
+            Request::Adopt(vec![1, 2, 3]),
+        ];
+        let mut nonce = 0;
+        for pin in &pins {
+            for request in &requests {
+                for caller in [None, Some(&owner), Some(&stranger)] {
+                    for junk in [false, true] {
+                        nonce += 1;
+                        let mut env = match caller {
+                            Some(key) => signed(key, &device, nonce, request.clone()),
+                            None => Envelope {
+                                assertion: None,
+                                request: request.clone(),
+                            },
+                        };
+                        if let (true, Some(a)) = (junk, env.assertion.as_mut()) {
+                            a.sig[9] ^= 4;
+                        }
+                        let (mut w, mut v) = (NonceWindow::<16>::new(), NonceWindow::<16>::new());
+                        // twice: the second is a replay
+                        for _ in 0..2 {
+                            assert_eq!(
+                                authorize(&env, &my, pin.as_ref(), Some(1_010), &mut w),
+                                authorize_by_did(&env, &my, pin.as_ref(), Some(1_010), &mut v),
+                                "{pin:?} {env:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
