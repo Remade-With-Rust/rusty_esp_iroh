@@ -1014,3 +1014,106 @@ building.
 lives, so a board flashed with the new table mints a NEW DID; the old one is
 in a partition nothing reads any more. That is correct and it is a one-way
 step for any device already carrying an identity.
+
+## Fewer instructions per request and per packet (2026-12-30)
+
+Counts, not times: the same bench source built for riscv32imac (the C6's
+ISA) over this tree and over the tree before it, retired instructions counted
+inside the measured region, every output hashed into an anchor that did not
+move. `opt-level = "z"`, the firmwares' level. Fixtures are made outside the
+region; the QUIC stack itself is not in the first two tables' counts.
+
+### Wins, each its own commit
+
+| vein | change | instrument | before | after |
+|---|---|---|---:|---:|
+| a key set up again on every use | owner pin compared as bytes, not decompressed | 7 anonymous RPCs | 2,930,765 | 241,249 |
+| | | 5 signed RPCs | 139,174,844 | 137,830,562 |
+| | QUIC header key kept expanded | 48 full packets out, 24 in | 21,778,641 | 21,130,497 |
+| | | 64 small packets in, a third damaged | 3,793,863 | 3,217,735 |
+| the RPC frame walked and copied | byte fields cross postcard as one string | frames of 0..6000 B | 2,993,593 | 243,710 |
+| | a frame written behind its own prefix | frames of 0..6000 B | 243,710 | 153,883 |
+| the sidecar's JSON built to be thrown away | hex from a table | home computer's poll | 572,393 | 376,299 |
+| | | bridge's poll | 2,818,280 | 998,637 |
+| | replies written, no `Value` tree | home computer's poll | 376,299 | 238,547 |
+| | | bridge's poll | 998,637 | 770,199 |
+| answers made before the question is read | neighbour table only for its op | bridge's poll | 770,199 | 721,248 |
+| | device UUID and node id made once | home computer's poll | 237,461 | 144,936 |
+| a media packet copied on its way to QUIC | datagram built where it is sent from | 64 small packets | 212,838 | 113,865 |
+| | frame handed over, not copied | 12 frames, 1..64 KB | 1,156,523 | 10,343 |
+
+Those rows are `z` with fat LTO. The firmwares here are
+built without LTO, and the sixth vein is their own profile, counted as such:
+
+| crates (firmware `Cargo.toml`) | level | instrument | all at `z` | after | flash |
+|---|---|---|---:|---:|---:|
+| `aes`, `polyval`, `ghash` and six more | 3 | 48 full packets out, 24 in | 23,867,488 | 18,898,070 | +3,944 B |
+| | | 8 connections of 8 small packets | 6,644,079 | 5,585,258 | |
+| `p256`, `crypto-bigint` | `s` | 5 signed RPCs | 146,311,327 | 90,695,926 | +1,244 B |
+| | | 7 tickets parsed | 1,837,329 | 1,190,116 | |
+| `curve25519-dalek` | `s` | 2 X25519 exchanges, both ends | 18,675,030 | 17,171,898 | -828 B |
+
+Both firmwares build with these lines (`esp` toolchain; the Xtensa LLVM that
+crashes on rustls above "z" takes these crates). App image, C6: 4,341,936 ->
+4,346,192 B; S3 with them: 4,404,256 B; the partition is 6 MiB.
+
+Every other instrument is unchanged to the instruction by these. Not
+measured: the Xtensa count, and what the longer AES code does to the S3's
+instruction cache; both want a board. A generated cell with two 0x3e0000 app
+slots has little room, so check the fit there before copying the lines.
+
+The tree as a whole, at each level (RV32IMAC; the same direction on x86-64
+at level 3):
+
+| instrument | `z` | `s` | 3 |
+|---|---:|---:|---:|
+| 7 anonymous RPCs | 2,930,765 -> 57,451 | 1,751,786 -> 43,333 | 1,630,591 -> 36,613 |
+| 5 signed RPCs | 139,174,844 -> 137,428,760 | 73,615,737 -> 72,766,937 | 62,906,369 -> 62,114,022 |
+| home computer's poll | 572,393 -> 144,936 | 472,485 -> 118,150 | 394,690 -> 70,383 |
+| bridge's poll | 2,818,280 -> 628,693 | 2,488,252 -> 535,579 | 2,289,662 -> 293,717 |
+| 64 small media packets | 212,838 -> 114,889 | 206,959 -> 75,698 | 202,426 -> 61,236 |
+| 12 camera frames | 1,250,778 -> 10,343 | 1,249,705 -> 1,940 | 1,248,774 -> 1,354 |
+| frames of 0..6000 B | 2,993,593 -> 152,701 | 850,606 -> 138,037 | 779,551 -> 128,572 |
+| 48 packets sealed, 24 opened | 21,778,641 -> 21,130,497 | 18,315,737 -> 17,803,601 | 15,358,622 -> 14,889,326 |
+
+What these are a share of: sealing or opening a packet costs about 350
+instructions a byte at `z`, so the media copies were 0.5 % (datagrams) and
+1.1 % (frames) of a packet's way out, and the header key 3 % of a full packet
+and 6..15 % of small ones. The RPC and sidecar rows are shares of the request
+layer; a request on a fresh connection also pays for a QUIC handshake, whose
+X25519 alone is 4.7 M on each side at `z`. Against that the owner pin is worth
+up to 9 % of a request, the byte fields and the hex 0.5 %, and the frame's own
+prefix and the lazy neighbour table (7,500 and 6,100 a request) 0.1..0.2 % at
+the very most.
+Handing a frame over made the small-packet path 16 instructions a packet
+longer (113,865 -> 114,889).
+
+### Bugs found on the way, with tests seen to fail first
+
+- A media source that ended lost its last packets: the handler returned, the
+  connection dropped, the queue went with it (4 frames sent, 0 received).
+- `Client::subscribe` could not reach its deadline while a packet it was
+  reading had stalled.
+- A media packet between the path's datagram limit and 1,200 bytes was
+  refused by QUIC, counted as a send error and lost; it goes as a stream now.
+
+### Tried and put back
+
+- base32 five bytes at a time: encoding 22,190 -> 22,355 (worse); decoding by
+  table 1,830,595 -> 1,821,087 over seven tickets while minting rose to
+  22,811. A ticket's parse is the square root in its DID; a ticket is read
+  once per pairing.
+- `aes`, `polyval` at `s`: 23,867,488 -> 22,881,678 and 1,044 B smaller; 3 does
+  far more for its 4 KB. `p256` at 3: 89,024,772, 1.8 % under `s` for 15 KB.
+
+Read, not run, and left: a neighbour-telemetry subscriber that leaves is noticed only at
+the next telemetry event, so its blocking thread and channel stay until then
+(`NeighbourMedia::next_packet` waits again on each timeout); the change
+belongs with the bridge. Both firmware lockfiles are behind their manifests
+(`--locked` refuses them, before this work as after).
+
+### Gate
+
+`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
+warnings` (1.100, one new lint in `ticket.rs` answered), `cargo test
+--workspace` (50 pass), and the four `no_std` checks of CI: green.
