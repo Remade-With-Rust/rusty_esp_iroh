@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 
 use crate::rpc::NeighbourInfo;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// mDNS service type (the pair client browses for it).
 pub const SERVICE_TYPE: &str = "_mata-oem-sidecar._tcp.local.";
@@ -211,40 +211,64 @@ pub struct RpcReply {
 }
 
 impl RpcReply {
-    fn ok(body: Value) -> Self {
-        RpcReply {
-            ok: true,
-            body: Some(body),
-            error: None,
+    /// A success on the wire, `body` written as it is walked.
+    fn ok(body: impl Serialize) -> Vec<u8> {
+        #[derive(Serialize)]
+        struct Success<B> {
+            ok: bool,
+            body: B,
         }
+        encode(&Success { ok: true, body })
     }
-    fn err(msg: String) -> Self {
-        RpcReply {
+    /// A failure on the wire.
+    fn err(msg: String) -> Vec<u8> {
+        encode(&RpcReply {
             ok: false,
             body: None,
             error: Some(msg),
-        }
+        })
     }
+}
+
+fn encode(reply: &impl Serialize) -> Vec<u8> {
+    serde_json::to_vec(reply)
+        .unwrap_or_else(|_| br#"{"ok":false,"error":"serialize RpcReply"}"#.to_vec())
 }
 
 /// The ops a Janus device answers, in the sidecar's catalog shape.
 #[must_use]
 pub fn catalog() -> Value {
-    let op = |service: &str, method: &str, path: &str, name: &str| {
-        json!({
-            "service": service, "method": method, "path": path, "capability": "",
-            "status": "available", "backing": "rusty_esp_iroh", "name": name
-        })
-    };
-    json!([
-        op("health", "GET", "/v1/ping", "ping"),
-        op("catalog", "GET", "/v1/catalog", "catalog"),
-        op("status", "GET", "/v1/status", "status"),
-        op("janus", "GET", "/v1/janus/manifest", "janusManifest"),
-        op("janus", "GET", "/v1/janus/ticket", "janusTicket"),
-        op("janus", "GET", "/v1/janus/neighbours", "janusNeighbours"),
-    ])
+    serde_json::to_value(CATALOG).unwrap_or_default()
 }
+
+const fn op(
+    service: &'static str,
+    method: &'static str,
+    path: &'static str,
+    name: &'static str,
+) -> body::Op {
+    body::Op {
+        backing: "rusty_esp_iroh",
+        capability: "",
+        method,
+        name,
+        path,
+        service,
+        status: "available",
+    }
+}
+
+static CATALOG: &[body::Op] = &[
+    op("health", "GET", "/v1/ping", "ping"),
+    op("catalog", "GET", "/v1/catalog", "catalog"),
+    op("status", "GET", "/v1/status", "status"),
+    op("janus", "GET", "/v1/janus/manifest", "janusManifest"),
+    op("janus", "GET", "/v1/janus/ticket", "janusTicket"),
+    op("janus", "GET", "/v1/janus/neighbours", "janusNeighbours"),
+];
+
+/// The `domain` of a signed manifest, as the replies spell it.
+const MANIFEST_DOMAIN: &str = "janus-manifest-v1";
 
 /// Two lowercase digits a byte, in one allocation of the right size.
 fn hex(bytes: &[u8]) -> String {
@@ -267,12 +291,10 @@ pub fn handle(
     ticket_text: Option<&str>,
     neighbours: &[NeighbourInfo],
 ) -> Vec<u8> {
-    let reply = match serde_json::from_slice::<RpcRequest>(request_bytes) {
+    match serde_json::from_slice::<RpcRequest>(request_bytes) {
         Ok(req) => dispatch(&req, info, manifest, ticket_text, neighbours),
         Err(e) => RpcReply::err(format!("malformed RpcRequest: {e}")),
-    };
-    serde_json::to_vec(&reply)
-        .unwrap_or_else(|_| br#"{"ok":false,"error":"serialize RpcReply"}"#.to_vec())
+    }
 }
 
 fn dispatch(
@@ -281,60 +303,152 @@ fn dispatch(
     manifest: Option<(&[u8], &[u8; 64])>,
     ticket_text: Option<&str>,
     neighbours: &[NeighbourInfo],
-) -> RpcReply {
+) -> Vec<u8> {
     match req.op.as_str() {
-        "ping" => RpcReply::ok(json!({ "ping": PING_REPLY })),
-        "catalog" => RpcReply::ok(catalog()),
-        "status" => RpcReply::ok(json!({
-            "pair": info.pair_state.wire_tag(),
-            "provenance": info.tier.wire_tag(),
-            "capability": { "storage": false, "mesh": true, "gpu": false, "radio": true },
-            "maker_did": info.maker_did,
-            "boots": info.boots,
-            "crashes": info.crashes,
-            "last_reset": info.last_reset,
-            "model": info.model,
-            "service_type": SERVICE_TYPE,
-            "bind": "iroh",
-            "did": info.did,
-        })),
+        "ping" => RpcReply::ok(body::Ping { ping: PING_REPLY }),
+        "catalog" => RpcReply::ok(CATALOG),
+        "status" => RpcReply::ok(body::Status {
+            bind: "iroh",
+            boots: info.boots,
+            capability: body::Capability {
+                gpu: false,
+                mesh: true,
+                radio: true,
+                storage: false,
+            },
+            crashes: info.crashes,
+            did: info.did,
+            last_reset: info.last_reset,
+            maker_did: info.maker_did,
+            model: info.model,
+            pair: info.pair_state.wire_tag(),
+            provenance: info.tier.wire_tag(),
+            service_type: SERVICE_TYPE,
+        }),
         "janusManifest" => match manifest {
-            Some((bytes, sig)) => RpcReply::ok(json!({
-                "did": info.did,
-                "manifest_hex": hex(bytes),
-                "sig_hex": hex(sig),
-                "domain": "janus-manifest-v1",
-            })),
+            Some((bytes, sig)) => RpcReply::ok(body::Manifest {
+                did: info.did,
+                domain: MANIFEST_DOMAIN,
+                manifest_hex: hex(bytes),
+                sig_hex: hex(sig),
+            }),
             None => RpcReply::err("no manifest".to_string()),
         },
         "janusTicket" => match ticket_text {
-            Some(t) => RpcReply::ok(json!({ "ticket": t, "did": info.did })),
+            Some(ticket) => RpcReply::ok(body::Ticket {
+                did: info.did,
+                ticket,
+            }),
             None => RpcReply::err("endpoint not up".to_string()),
         },
         // The devices a bridge fronts (N3): each with its own DID and its own
         // signed manifest, verbatim, so the home computer verifies the
         // neighbour rather than this node.
-        "janusNeighbours" => RpcReply::ok(json!({
-            "did": info.did,
-            "neighbours": neighbours
-                .iter()
-                .map(|n| json!({
-                    "did": n.did,
-                    "reach": n.reach,
-                    "manifest_hex": hex(&n.manifest),
-                    "sig_hex": hex(&n.sig),
-                    "domain": "janus-manifest-v1",
-                    "last_seen_ms": n.last_seen_us / 1000,
-                }))
-                .collect::<Vec<_>>(),
-        })),
+        "janusNeighbours" => RpcReply::ok(body::Neighbours {
+            did: info.did,
+            neighbours: body::Table(neighbours),
+        }),
         other => RpcReply::err(format!("unknown op {other}")),
+    }
+}
+
+/// The reply bodies, each written straight to the wire. A `serde_json` map
+/// keeps its keys sorted, so the fields here are in alphabetical order and
+/// the bytes are the ones the `json!` tree gave (the tests hold the tree).
+mod body {
+    use super::{MANIFEST_DOMAIN, NeighbourInfo, String, hex};
+    use serde::{Serialize, Serializer};
+
+    #[derive(Serialize)]
+    pub struct Ping {
+        pub ping: &'static str,
+    }
+
+    #[derive(Serialize)]
+    pub struct Op {
+        pub backing: &'static str,
+        pub capability: &'static str,
+        pub method: &'static str,
+        pub name: &'static str,
+        pub path: &'static str,
+        pub service: &'static str,
+        pub status: &'static str,
+    }
+
+    #[derive(Serialize)]
+    pub struct Capability {
+        pub gpu: bool,
+        pub mesh: bool,
+        pub radio: bool,
+        pub storage: bool,
+    }
+
+    #[derive(Serialize)]
+    pub struct Status<'a> {
+        pub bind: &'static str,
+        pub boots: Option<u32>,
+        pub capability: Capability,
+        pub crashes: Option<u32>,
+        pub did: &'a str,
+        pub last_reset: Option<&'a str>,
+        pub maker_did: Option<&'a str>,
+        pub model: &'a str,
+        pub pair: &'static str,
+        pub provenance: &'static str,
+        pub service_type: &'static str,
+    }
+
+    #[derive(Serialize)]
+    pub struct Manifest<'a> {
+        pub did: &'a str,
+        pub domain: &'static str,
+        pub manifest_hex: String,
+        pub sig_hex: String,
+    }
+
+    #[derive(Serialize)]
+    pub struct Ticket<'a> {
+        pub did: &'a str,
+        pub ticket: &'a str,
+    }
+
+    #[derive(Serialize)]
+    pub struct Neighbours<'a> {
+        pub did: &'a str,
+        pub neighbours: Table<'a>,
+    }
+
+    /// One row per neighbour, its hex made as the row is written.
+    pub struct Table<'a>(pub &'a [NeighbourInfo]);
+
+    impl Serialize for Table<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(self.0.iter().map(|n| Row {
+                did: &n.did,
+                domain: MANIFEST_DOMAIN,
+                last_seen_ms: n.last_seen_us / 1000,
+                manifest_hex: hex(&n.manifest),
+                reach: &n.reach,
+                sig_hex: hex(&n.sig),
+            }))
+        }
+    }
+
+    #[derive(Serialize)]
+    struct Row<'a> {
+        did: &'a str,
+        domain: &'static str,
+        last_seen_ms: u64,
+        manifest_hex: String,
+        reach: &'a str,
+        sig_hex: String,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn info<'a>(addrs: &'a [&'a str]) -> DeviceInfo<'a> {
         DeviceInfo {
@@ -406,6 +520,177 @@ mod tests {
         assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
         assert_eq!(u, device_uuid("did:mata:z6MkDevice"));
         assert_ne!(u, device_uuid("did:mata:other"));
+    }
+
+    /// The replies as they were built first: a `Value` tree per answer.
+    fn by_tree(
+        request_bytes: &[u8],
+        info: &DeviceInfo<'_>,
+        manifest: Option<(&[u8], &[u8; 64])>,
+        ticket_text: Option<&str>,
+        neighbours: &[NeighbourInfo],
+    ) -> Vec<u8> {
+        let ok = |body: Value| RpcReply {
+            ok: true,
+            body: Some(body),
+            error: None,
+        };
+        let err = |msg: String| RpcReply {
+            ok: false,
+            body: None,
+            error: Some(msg),
+        };
+        let reply = match serde_json::from_slice::<RpcRequest>(request_bytes) {
+            Err(e) => err(format!("malformed RpcRequest: {e}")),
+            Ok(req) => dispatch_tree(&req, info, manifest, ticket_text, neighbours, ok, err),
+        };
+        serde_json::to_vec(&reply).unwrap()
+    }
+
+    fn dispatch_tree(
+        req: &RpcRequest,
+        info: &DeviceInfo<'_>,
+        manifest: Option<(&[u8], &[u8; 64])>,
+        ticket_text: Option<&str>,
+        neighbours: &[NeighbourInfo],
+        ok: impl Fn(Value) -> RpcReply,
+        err: impl Fn(String) -> RpcReply,
+    ) -> RpcReply {
+        match req.op.as_str() {
+            "ping" => ok(json!({ "ping": PING_REPLY })),
+            "catalog" => ok(catalog_tree()),
+            "status" => ok(json!({
+                "pair": info.pair_state.wire_tag(),
+                "provenance": info.tier.wire_tag(),
+                "capability": { "storage": false, "mesh": true, "gpu": false, "radio": true },
+                "maker_did": info.maker_did,
+                "boots": info.boots,
+                "crashes": info.crashes,
+                "last_reset": info.last_reset,
+                "model": info.model,
+                "service_type": SERVICE_TYPE,
+                "bind": "iroh",
+                "did": info.did,
+            })),
+            "janusManifest" => match manifest {
+                Some((bytes, sig)) => ok(json!({
+                    "did": info.did,
+                    "manifest_hex": hex(bytes),
+                    "sig_hex": hex(sig),
+                    "domain": "janus-manifest-v1",
+                })),
+                None => err("no manifest".to_string()),
+            },
+            "janusTicket" => match ticket_text {
+                Some(t) => ok(json!({ "ticket": t, "did": info.did })),
+                None => err("endpoint not up".to_string()),
+            },
+            // The devices a bridge fronts (N3): each with its own DID and its own
+            // signed manifest, verbatim, so the home computer verifies the
+            // neighbour rather than this node.
+            "janusNeighbours" => ok(json!({
+                "did": info.did,
+                "neighbours": neighbours
+                    .iter()
+                    .map(|n| json!({
+                        "did": n.did,
+                        "reach": n.reach,
+                        "manifest_hex": hex(&n.manifest),
+                        "sig_hex": hex(&n.sig),
+                        "domain": "janus-manifest-v1",
+                        "last_seen_ms": n.last_seen_us / 1000,
+                    }))
+                    .collect::<Vec<_>>(),
+            })),
+            other => err(format!("unknown op {other}")),
+        }
+    }
+
+    fn catalog_tree() -> Value {
+        let op = |service: &str, method: &str, path: &str, name: &str| {
+            json!({
+                "service": service, "method": method, "path": path, "capability": "",
+                "status": "available", "backing": "rusty_esp_iroh", "name": name
+            })
+        };
+        json!([
+            op("health", "GET", "/v1/ping", "ping"),
+            op("catalog", "GET", "/v1/catalog", "catalog"),
+            op("status", "GET", "/v1/status", "status"),
+            op("janus", "GET", "/v1/janus/manifest", "janusManifest"),
+            op("janus", "GET", "/v1/janus/ticket", "janusTicket"),
+            op("janus", "GET", "/v1/janus/neighbours", "janusNeighbours"),
+        ])
+    }
+
+    #[test]
+    fn every_reply_is_the_bytes_of_the_tree() {
+        assert_eq!(catalog(), catalog_tree());
+        let addrs = ["192.168.1.5:41641"];
+        let plain = info(&addrs);
+        let odd = DeviceInfo {
+            did: "did:mata:\"quoted\"\\\n\u{1}é漢",
+            model: "",
+            pair_state: PairState::Paired,
+            tier: Tier::Certified,
+            maker_did: Some("did:mata:maker"),
+            boots: Some(u32::MAX),
+            crashes: Some(0),
+            last_reset: Some("panic\t/"),
+            ..plain
+        };
+        let neighbours: Vec<NeighbourInfo> = (0..5u8)
+            .map(|i| NeighbourInfo {
+                did: format!("did:mata:n{i}\""),
+                reach: String::from(if i == 0 { "" } else { "espnow" }),
+                manifest: (0..i * 50).collect(),
+                sig: alloc::vec![i; usize::from(i) * 16],
+                last_seen_us: u64::MAX >> (i * 13),
+            })
+            .collect();
+        let sig = [0xC3u8; 64];
+        let ops = [
+            "ping",
+            "catalog",
+            "status",
+            "janusManifest",
+            "janusTicket",
+            "janusNeighbours",
+            "nope \\\"é",
+            "",
+        ];
+        let mut requests: Vec<String> = ops
+            .iter()
+            .map(|op| json!({ "op": op }).to_string())
+            .collect();
+        requests.extend(
+            [
+                "",
+                "not json",
+                "{}",
+                "[]",
+                r#"{"op":7}"#,
+                r#"{"op":"ping"} x"#,
+                r#"{"op":"status","jwt":null,"other":[1]}"#,
+            ]
+            .map(String::from),
+        );
+        for request in &requests {
+            for i in [&plain, &odd] {
+                for m in [None, Some((&[0u8, 1, 0xFE][..], &sig))] {
+                    for t in [None, Some("janus1abc")] {
+                        for n in [&neighbours[..0], &neighbours[..]] {
+                            let got = handle(request.as_bytes(), i, m, t, n);
+                            let want = by_tree(request.as_bytes(), i, m, t, n);
+                            assert_eq!(
+                                core::str::from_utf8(&got).unwrap(),
+                                core::str::from_utf8(&want).unwrap()
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
