@@ -128,6 +128,10 @@ pub struct DeviceState {
     manifest: Vec<u8>,
     manifest_sig: [u8; 64],
     did: String,
+    /// The endpoint id and the DID-derived UUID as the sidecar contract
+    /// spells them: fixed for as long as the node is bound.
+    node_id: String,
+    uuid: String,
     config: NodeConfig,
     kv: Mutex<Box<dyn Kv + Send>>,
     pin: Mutex<Option<OwnerPin>>,
@@ -272,16 +276,11 @@ impl DeviceState {
         }
     }
 
-    fn sidecar_info<'a>(
-        &'a self,
-        node_id: &'a str,
-        direct: &'a [&'a str],
-        uuid: &'a str,
-    ) -> DeviceInfo<'a> {
+    fn sidecar_info<'a>(&'a self, direct: &'a [&'a str]) -> DeviceInfo<'a> {
         DeviceInfo {
             did: &self.did,
             model: &self.config.model,
-            box_device_id: uuid,
+            box_device_id: &self.uuid,
             pair_state: if self.pin().is_some() {
                 PairState::Paired
             } else {
@@ -290,7 +289,7 @@ impl DeviceState {
             tier: Tier::BestEffort,
             maker_did: None,
             fw: &self.config.firmware,
-            iroh_node_id: Some(node_id),
+            iroh_node_id: Some(&self.node_id),
             direct_addrs: direct,
             relay_urls: &[],
             boots: self.config.boot.map(|b| b.boots),
@@ -364,11 +363,15 @@ impl Node {
             .map_err(|e| HostError::Bind(format!("{e:?}")))?;
 
         let did = identity.did_string();
+        let node_id = identity.endpoint_id().to_string();
+        let uuid = sidecar::device_uuid(&did);
         let state = Arc::new(DeviceState {
             identity,
             manifest: manifest_bytes,
             manifest_sig,
             did,
+            node_id,
+            uuid,
             config,
             kv: Mutex::new(kv),
             pin: Mutex::new(pin),
@@ -475,15 +478,13 @@ impl Node {
     /// as `iroh_direct`.
     #[must_use]
     pub fn sidecar_txt(&self, ips: &[IpAddr]) -> Vec<(String, String)> {
-        let node_id = self.endpoint.id().to_string();
         let port = self.port();
         let direct: Vec<String> = ips
             .iter()
             .map(|ip| SocketAddr::new(*ip, port).to_string())
             .collect();
         let direct_refs: Vec<&str> = direct.iter().map(String::as_str).collect();
-        let uuid = sidecar::device_uuid(&self.state.did);
-        sidecar::txt_record(&self.state.sidecar_info(&node_id, &direct_refs, &uuid))
+        sidecar::txt_record(&self.state.sidecar_info(&direct_refs))
     }
 
     /// Whether an owner is pinned.
@@ -735,9 +736,7 @@ impl ProtocolHandler for Sidecar {
             .await
             .map_err(AcceptError::from_err)?;
         let ticket = self.0.ticket_text.lock().expect("ticket lock").clone();
-        let uuid = sidecar::device_uuid(&self.0.did);
-        let node_id = self.0.identity.endpoint_id().to_string();
-        let info = self.0.sidecar_info(&node_id, &[], &uuid);
+        let info = self.0.sidecar_info(&[]);
         let reply = sidecar::handle_with(
             &request,
             &info,
