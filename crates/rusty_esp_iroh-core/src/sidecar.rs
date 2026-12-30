@@ -116,7 +116,6 @@ pub fn device_uuid(did: &str) -> String {
     b.copy_from_slice(&h[..16]);
     b[6] = (b[6] & 0x0F) | 0x40;
     b[8] = (b[8] & 0x3F) | 0x80;
-    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|x| format!("{x:02x}")).collect() };
     format!(
         "{}-{}-{}-{}-{}",
         hex(&b[0..4]),
@@ -247,8 +246,15 @@ pub fn catalog() -> Value {
     ])
 }
 
+/// Two lowercase digits a byte, in one allocation of the right size.
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = Vec::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.extend_from_slice(&[DIGITS[usize::from(b >> 4)], DIGITS[usize::from(b & 15)]]);
+    }
+    // digits only: this cannot fail
+    String::from_utf8(out).unwrap_or_default()
 }
 
 /// Answer one sidecar request. `manifest` is the encoded capability manifest
@@ -376,6 +382,15 @@ mod tests {
                 .any(|(k, v)| k == "iroh_endpoint" && v == "down")
         );
         assert!(!txt2.iter().any(|(k, _)| k == "iroh_node_id"));
+    }
+
+    #[test]
+    fn hex_is_what_the_formatter_writes() {
+        let all: Vec<u8> = (0..=255).chain([0, 0xFF, 0x0A]).collect();
+        for n in [0, 1, 2, 16, all.len()] {
+            let want: String = all[..n].iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(hex(&all[..n]), want);
+        }
     }
 
     #[test]
