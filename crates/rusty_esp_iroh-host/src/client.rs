@@ -391,8 +391,13 @@ impl Client {
                 },
                 u = conn.accept_uni(), if streams => match u {
                     Ok(mut uni) => {
-                        if let Ok(bytes) = uni.read_to_end(alpn::MAX_MEDIA_PACKET).await {
-                            handle(&bytes, &mut counter);
+                        tokio::select! {
+                            () = &mut deadline => break,
+                            r = uni.read_to_end(alpn::MAX_MEDIA_PACKET) => {
+                                if let Ok(bytes) = r {
+                                    handle(&bytes, &mut counter);
+                                }
+                            }
                         }
                     }
                     Err(_) => streams = false,
