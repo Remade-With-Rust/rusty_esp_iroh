@@ -249,43 +249,14 @@ impl From<Error> for RpcError {
 
 /// Length-prefix a postcard encoding of `msg`: `u32 BE len` then the bytes.
 pub fn encode_frame<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
-    // The prefix's four bytes first, the body straight behind them, the
-    // length filled in once it is known.
-    let mut out = Vec::with_capacity(FIRST_ALLOC);
-    out.extend_from_slice(&[0; 4]);
-    let mut out =
-        postcard::serialize_with_flavor(msg, Behind(out)).map_err(|_| Error::InvalidFormat)?;
-    let needed = out.len() - 4;
-    if needed > MAX_RPC_FRAME {
-        return Err(Error::BufferTooSmall { needed });
+    let body = postcard::to_allocvec(msg).map_err(|_| Error::InvalidFormat)?;
+    if body.len() > MAX_RPC_FRAME {
+        return Err(Error::BufferTooSmall { needed: body.len() });
     }
-    out[..4].copy_from_slice(&(needed as u32).to_be_bytes());
+    let mut out = Vec::with_capacity(4 + body.len());
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    out.extend_from_slice(&body);
     Ok(out)
-}
-
-/// What a frame's buffer starts at: a request without an assertion, or a
-/// short answer, never grows it.
-const FIRST_ALLOC: usize = 64;
-
-/// postcard's output, appended to what the buffer already holds.
-struct Behind(Vec<u8>);
-
-impl postcard::ser_flavors::Flavor for Behind {
-    type Output = Vec<u8>;
-
-    fn try_extend(&mut self, data: &[u8]) -> postcard::Result<()> {
-        self.0.extend_from_slice(data);
-        Ok(())
-    }
-
-    fn try_push(&mut self, data: u8) -> postcard::Result<()> {
-        self.0.push(data);
-        Ok(())
-    }
-
-    fn finalize(self) -> postcard::Result<Vec<u8>> {
-        Ok(self.0)
-    }
 }
 
 /// Read the length prefix; `Err(BufferTooSmall)` when it exceeds [`MAX_RPC_FRAME`].
@@ -399,25 +370,6 @@ mod tests {
         Envelope {
             assertion: Some(WireAssertion::from_assertion(&a)),
             request,
-        }
-    }
-
-    #[test]
-    fn a_frame_is_postcards_bytes_behind_their_length() {
-        // 1- to 3-byte varints of the length, and both sides of the cap
-        for n in [
-            0, 1, 58, 59, 127, 128, 16_383, 16_384, 65_532, 65_533, 70_000,
-        ] {
-            let msg = Response::Result(vec![0xC5; n]);
-            let body = postcard::to_allocvec(&msg).unwrap();
-            let want = if body.len() > MAX_RPC_FRAME {
-                Err(Error::BufferTooSmall { needed: body.len() })
-            } else {
-                let mut v = (body.len() as u32).to_be_bytes().to_vec();
-                v.extend_from_slice(&body);
-                Ok(v)
-            };
-            assert_eq!(encode_frame(&msg), want, "{n}");
         }
     }
 
