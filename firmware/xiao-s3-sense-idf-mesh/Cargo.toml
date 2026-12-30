@@ -64,6 +64,14 @@ opt-level = 3
 [profile.release.package.inout]
 opt-level = 3
 
+# A signed request is one P-256 verification, nearly all of it 32-bit limb
+# arithmetic that "z" leaves in calls: at "s" it takes 38 % fewer instructions
+# for about 1 KB. 3 gains 1 % more for 16 KB.
+[profile.release.package.p256]
+opt-level = "s"
+[profile.release.package.crypto-bigint]
+opt-level = "s"
+
 [profile.dev]
 debug = true
 opt-level = "z"
