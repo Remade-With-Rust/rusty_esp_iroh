@@ -72,6 +72,11 @@ opt-level = "s"
 [profile.release.package.crypto-bigint]
 opt-level = "s"
 
+# The key exchange of every connection. "s" is both shorter to run (-8 %) and
+# smaller than "z" here; 3 would take 16 % off for 25 KB.
+[profile.release.package.curve25519-dalek]
+opt-level = "s"
+
 [profile.dev]
 debug = true
 opt-level = "z"
