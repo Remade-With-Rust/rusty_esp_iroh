@@ -291,32 +291,18 @@ pub fn handle(
     ticket_text: Option<&str>,
     neighbours: &[NeighbourInfo],
 ) -> Vec<u8> {
-    handle_with(request_bytes, info, manifest, ticket_text, || neighbours)
-}
-
-/// [`handle`], the neighbour table asked for only by the op that lists it:
-/// a bridge copies every manifest it holds to make one, and a home computer
-/// mostly asks for `status`.
-#[must_use]
-pub fn handle_with<N: AsRef<[NeighbourInfo]>>(
-    request_bytes: &[u8],
-    info: &DeviceInfo<'_>,
-    manifest: Option<(&[u8], &[u8; 64])>,
-    ticket_text: Option<&str>,
-    neighbours: impl FnOnce() -> N,
-) -> Vec<u8> {
     match serde_json::from_slice::<RpcRequest>(request_bytes) {
         Ok(req) => dispatch(&req, info, manifest, ticket_text, neighbours),
         Err(e) => RpcReply::err(format!("malformed RpcRequest: {e}")),
     }
 }
 
-fn dispatch<N: AsRef<[NeighbourInfo]>>(
+fn dispatch(
     req: &RpcRequest,
     info: &DeviceInfo<'_>,
     manifest: Option<(&[u8], &[u8; 64])>,
     ticket_text: Option<&str>,
-    neighbours: impl FnOnce() -> N,
+    neighbours: &[NeighbourInfo],
 ) -> Vec<u8> {
     match req.op.as_str() {
         "ping" => RpcReply::ok(body::Ping { ping: PING_REPLY }),
@@ -360,7 +346,7 @@ fn dispatch<N: AsRef<[NeighbourInfo]>>(
         // neighbour rather than this node.
         "janusNeighbours" => RpcReply::ok(body::Neighbours {
             did: info.did,
-            neighbours: body::Table(neighbours().as_ref()),
+            neighbours: body::Table(neighbours),
         }),
         other => RpcReply::err(format!("unknown op {other}")),
     }
@@ -704,37 +690,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn the_neighbour_table_is_made_for_its_own_op_only() {
-        let addrs: [&str; 0] = [];
-        let i = info(&addrs);
-        let table = [NeighbourInfo {
-            did: String::from("did:mata:n"),
-            reach: String::from("lora"),
-            manifest: alloc::vec![1, 2, 3],
-            sig: alloc::vec![9; 64],
-            last_seen_us: 5_000,
-        }];
-        for (request, want) in [
-            (r#"{"op":"ping"}"#, 0),
-            (r#"{"op":"status"}"#, 0),
-            (r#"{"op":"catalog"}"#, 0),
-            (r#"{"op":"janusManifest"}"#, 0),
-            (r#"{"op":"janusTicket"}"#, 0),
-            (r#"{"op":"janusNeighbours"}"#, 1),
-            (r#"{"op":"nope"}"#, 0),
-            ("not json", 0),
-        ] {
-            let mut made = 0;
-            let got = handle_with(request.as_bytes(), &i, None, Some("t"), || {
-                made += 1;
-                table.to_vec()
-            });
-            assert_eq!(made, want, "{request}");
-            assert_eq!(got, handle(request.as_bytes(), &i, None, Some("t"), &table));
         }
     }
 

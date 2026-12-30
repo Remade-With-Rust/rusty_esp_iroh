@@ -737,15 +737,18 @@ impl ProtocolHandler for Sidecar {
             .map_err(AcceptError::from_err)?;
         let ticket = self.0.ticket_text.lock().expect("ticket lock").clone();
         let info = self.0.sidecar_info(&[]);
-        let reply = sidecar::handle_with(
+        let neighbours = self
+            .0
+            .neighbours
+            .as_ref()
+            .map(|n| n.neighbours())
+            .unwrap_or_default();
+        let reply = sidecar::handle(
             &request,
             &info,
             Some((&self.0.manifest, &self.0.manifest_sig)),
             Some(&ticket),
-            || {
-                let table = self.0.neighbours.as_ref();
-                table.map(|n| n.neighbours()).unwrap_or_default()
-            },
+            &neighbours,
         );
         self.0.counters.sidecar.fetch_add(1, Ordering::Relaxed);
         send.write_all(&reply)
