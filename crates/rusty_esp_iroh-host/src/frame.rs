@@ -1,32 +1,33 @@
 //! A media packet as the bytes QUIC sends, without a stop in between.
+//!
+//! The caller writes the header, once, before it is known which way the packet
+//! goes: a writer called from both ways stays out of line in a small build.
 
 use bytes::Bytes;
-use rusty_esp_iroh_core::esp_core::error::Result;
-use rusty_esp_iroh_core::media::{HEADER_LEN, PacketHeader};
+use rusty_esp_iroh_core::media::HEADER_LEN;
 
 /// Header and payload as one datagram, assembled in the buffer it is sent
 /// from.
-pub(crate) fn datagram(header: &PacketHeader, payload: &[u8]) -> Result<Bytes> {
-    let mut head = [0u8; HEADER_LEN];
-    header.encode(&mut head)?;
+#[inline]
+pub(crate) fn datagram(head: &[u8; HEADER_LEN], payload: &[u8]) -> Bytes {
     let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
-    out.extend_from_slice(&head);
+    out.extend_from_slice(head);
     out.extend_from_slice(payload);
-    Ok(Bytes::from(out))
+    Bytes::from(out)
 }
 
 /// Header and payload as the two chunks of one uni-stream. The frame itself
 /// is handed over, not copied: QUIC keeps it until it is acknowledged, where
 /// a write from a slice would have made it a copy to keep.
-pub(crate) fn stream(header: &PacketHeader, payload: Vec<u8>) -> Result<[Bytes; 2]> {
-    let mut head = [0u8; HEADER_LEN];
-    header.encode(&mut head)?;
-    Ok([Bytes::copy_from_slice(&head), Bytes::from(payload)])
+#[inline]
+pub(crate) fn stream(head: &[u8; HEADER_LEN], payload: Vec<u8>) -> [Bytes; 2] {
+    [Bytes::copy_from_slice(head), Bytes::from(payload)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusty_esp_iroh_core::media::PacketHeader;
 
     /// What the node sent before: a zeroed header, the payload behind it.
     fn one_buffer(header: &PacketHeader, payload: &[u8]) -> Vec<u8> {
@@ -48,11 +49,13 @@ mod tests {
                 len: n as u32,
             };
             let want = one_buffer(&header, &payload);
-            assert_eq!(datagram(&header, &payload).unwrap(), want);
+            let mut head = [0xEE; HEADER_LEN];
+            header.encode(&mut head).unwrap();
+            assert_eq!(datagram(&head, &payload), want);
             // a payload with room to spare, as a source that grew it leaves
             let mut roomy = Vec::with_capacity(n * 2 + 3);
             roomy.extend_from_slice(&payload);
-            assert_eq!(stream(&header, roomy).unwrap().concat(), want);
+            assert_eq!(stream(&head, roomy).concat(), want);
         }
     }
 }

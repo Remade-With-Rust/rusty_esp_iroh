@@ -877,15 +877,15 @@ impl ProtocolHandler for Media {
             // discovered a larger MTU (which a socket that may fragment, as
             // the ESP32's, never does) a datagram is some 30 bytes short of it.
             let len = HEADER_LEN + payload.len();
+            let mut head = [0u8; HEADER_LEN];
+            header.encode(&mut head).map_err(AcceptError::from_err)?;
             let sent = if len <= alpn::MAX_MEDIA_DATAGRAM
                 && connection.max_datagram_size().is_some_and(|m| len <= m)
             {
-                let packet =
-                    crate::frame::datagram(&header, &payload).map_err(AcceptError::from_err)?;
+                let packet = crate::frame::datagram(&head, &payload);
                 connection.send_datagram(packet).is_ok()
             } else {
-                let mut chunks =
-                    crate::frame::stream(&header, payload).map_err(AcceptError::from_err)?;
+                let mut chunks = crate::frame::stream(&head, payload);
                 match connection.open_uni().await {
                     Ok(mut uni) => {
                         let ok =
