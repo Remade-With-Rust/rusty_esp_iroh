@@ -33,8 +33,8 @@ use rusty_esp_core::hal::Rng;
 use rusty_esp_core::time::Micros;
 use rusty_esp_iroh_core::media::{FLAG_KEY, PacketHeader, Subscribe};
 use rusty_esp_iroh_core::rpc::NeighbourInfo;
-use rusty_esp_iroh_host::MediaSource;
 use rusty_esp_iroh_host::node::{MediaFactory, NeighbourSource};
+use rusty_esp_iroh_host::{MediaSource, Polled};
 
 pub use neighbour::{
     BridgeCore, BridgeCounters, CODEC_NEIGHBOUR_TELEMETRY, Event, NeighbourPacket, Reach,
@@ -223,7 +223,21 @@ struct NeighbourMedia {
 impl MediaSource for NeighbourMedia {
     fn next_packet(&mut self) -> Option<(PacketHeader, Vec<u8>)> {
         loop {
-            match self.rx.recv_timeout(Duration::from_secs(1)) {
+            match self.poll_packet(Duration::from_secs(1)) {
+                Polled::Packet(header, payload) => return Some((header, payload)),
+                Polled::Idle => {}
+                Polled::End => return None,
+            }
+        }
+    }
+
+    /// Neighbours may be silent for hours, so the wait ends when it was asked
+    /// to, whatever other events pass by.
+    fn poll_packet(&mut self, wait: Duration) -> Polled {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(left) {
                 Ok(Event::Telemetry {
                     did,
                     reach,
@@ -235,7 +249,9 @@ impl MediaSource for NeighbourMedia {
                         reach: String::from(reach.tag()),
                         payload,
                     };
-                    let bytes = postcard::to_stdvec(&packet).ok()?;
+                    let Ok(bytes) = postcard::to_stdvec(&packet) else {
+                        return Polled::End;
+                    };
                     let header = PacketHeader {
                         seq: self.seq,
                         timestamp_us: at.0,
@@ -244,11 +260,11 @@ impl MediaSource for NeighbourMedia {
                         len: bytes.len() as u32,
                     };
                     self.seq = self.seq.wrapping_add(1);
-                    return Some((header, bytes));
+                    return Polled::Packet(header, bytes);
                 }
-                Ok(_) => continue,
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => return None,
+                Ok(_) if Instant::now() < until => {}
+                Ok(_) | Err(RecvTimeoutError::Timeout) => return Polled::Idle,
+                Err(RecvTimeoutError::Disconnected) => return Polled::End,
             }
         }
     }
@@ -266,5 +282,31 @@ impl MediaSource for Empty {
     }
     fn interval(&self) -> Duration {
         Duration::ZERO
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_silent_neighbourhood_lets_the_node_look_at_its_subscriber() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut media = NeighbourMedia { rx, seq: 0 };
+        let wait = Duration::from_millis(20);
+        assert!(matches!(media.poll_packet(wait), Polled::Idle));
+        tx.send(Event::Telemetry {
+            did: String::from("did:mata:x"),
+            reach: Reach::EspNow,
+            payload: vec![1, 2],
+            at: Micros(7),
+        })
+        .unwrap();
+        // what has arrived is taken even with no time to wait
+        let got = media.poll_packet(Duration::ZERO);
+        assert!(matches!(got, Polled::Packet(h, _) if h.timestamp_us == 7 && h.seq == 0));
+        drop(tx);
+        assert!(matches!(media.poll_packet(wait), Polled::End));
+        assert!(media.next_packet().is_none());
     }
 }

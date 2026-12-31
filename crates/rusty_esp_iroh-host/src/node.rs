@@ -111,10 +111,40 @@ impl core::fmt::Debug for Extras {
     }
 }
 
+/// The provisional mark of a pin taken without a signature check, as
+/// `rusty_esp_mid_core::settings_adoption` (0.1.4) spells it.
+const KV_PIN_PROVISIONAL: &str = "mid.owner.prov";
+
+/// How long a source may keep the node from seeing its subscriber is gone.
+const SOURCE_POLL: Duration = Duration::from_secs(1);
+
+/// What a [`MediaSource`] had when it was asked.
+#[derive(Debug)]
+pub enum Polled {
+    /// The next packet.
+    Packet(PacketHeader, Vec<u8>),
+    /// Nothing yet; ask again.
+    Idle,
+    /// The stream is over.
+    End,
+}
+
 /// Produces media packets for one subscriber.
 pub trait MediaSource: Send {
     /// The next packet, or `None` when the stream is over.
     fn next_packet(&mut self) -> Option<(PacketHeader, Vec<u8>)>;
+    /// The next packet, waiting about `wait` for it. The node asks through
+    /// this and looks between two calls whether its subscriber is still
+    /// there. A source that can be quiet for long implements it, or its
+    /// thread outlives the subscriber until something happens; the default
+    /// waits for as long as [`next_packet`](Self::next_packet) does.
+    fn poll_packet(&mut self, wait: Duration) -> Polled {
+        let _ = wait;
+        match self.next_packet() {
+            Some((header, payload)) => Polled::Packet(header, payload),
+            None => Polled::End,
+        }
+    }
     /// How long to wait between packets.
     fn interval(&self) -> Duration;
 }
@@ -189,6 +219,9 @@ impl DeviceState {
         kv.put(KV_OWNER_PIN, &enc).map_err(RpcError::from)?;
         kv.put(KV_ADOPTION, adoption_bytes)
             .map_err(RpcError::from)?;
+        // this pin rests on a verified signature, unlike one a statement on
+        // the cable may have left marked
+        kv.remove(KV_PIN_PROVISIONAL).map_err(RpcError::from)?;
         *self.pin.lock().expect("pin lock") = Some(pin);
         Ok(())
     }
@@ -849,10 +882,16 @@ impl ProtocolHandler for Media {
         // gets a thread of its own and a short channel, so one slow
         // subscriber's source never holds the executor — and with it every
         // other subscriber — hostage. Dropping the receiver ends the thread
-        // after its next packet.
+        // after its next packet, or the next time it had none.
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(PacketHeader, Vec<u8>)>(4);
         tokio::task::spawn_blocking(move || {
-            while let Some(pkt) = source.next_packet() {
+            loop {
+                let pkt = match source.poll_packet(SOURCE_POLL) {
+                    Polled::Packet(header, payload) => (header, payload),
+                    Polled::Idle if tx.is_closed() => break,
+                    Polled::Idle => continue,
+                    Polled::End => break,
+                };
                 if tx.blocking_send(pkt).is_err() {
                     break;
                 }

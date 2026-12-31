@@ -4,7 +4,7 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::{Connection, QuicTransportConfig, presets};
@@ -16,7 +16,8 @@ use rusty_esp_iroh_core::esp_core::hal::host::{InsecureTestRng, MemoryKv};
 use rusty_esp_iroh_core::media::{FLAG_KEY, HEADER_LEN, PacketHeader, Subscribe};
 use rusty_esp_iroh_core::rpc;
 use rusty_esp_iroh_host::client::endpoint_addr;
-use rusty_esp_iroh_host::{Client, MediaSource, Node, NodeConfig, NodeIdentity};
+use rusty_esp_iroh_host::node::MediaFactory;
+use rusty_esp_iroh_host::{Client, MediaSource, Node, NodeConfig, NodeIdentity, Polled};
 
 /// Packets of the given sizes back to back, then the end after `linger`.
 struct Burst {
@@ -54,6 +55,17 @@ const ANY: Subscribe = Subscribe {
 };
 
 async fn node_with(sizes: Vec<usize>, linger: Duration) -> (Node, EndpointAddr) {
+    node_from(Arc::new(move |_: &Subscribe| -> Box<dyn MediaSource> {
+        Box::new(Burst {
+            sizes: sizes.clone(),
+            next: 0,
+            linger,
+        })
+    }))
+    .await
+}
+
+async fn node_from(media: MediaFactory) -> (Node, EndpointAddr) {
     let mut kv = MemoryKv::new();
     let mut rng = InsecureTestRng::seeded(0xC0FFEE);
     let identity = NodeIdentity::load_or_create(&mut kv, &mut rng, "janus").unwrap();
@@ -63,13 +75,6 @@ async fn node_with(sizes: Vec<usize>, linger: Duration) -> (Node, EndpointAddr) 
         chip: Chip::Esp32S3,
         declared: &[],
     };
-    let media = Arc::new(move |_: &Subscribe| -> Box<dyn MediaSource> {
-        Box::new(Burst {
-            sizes: sizes.clone(),
-            next: 0,
-            linger,
-        })
-    });
     let node = Node::bind(
         identity,
         Box::new(kv),
@@ -223,4 +228,55 @@ async fn a_stalled_packet_does_not_outlast_the_subscription() {
     assert_eq!(seen.received, 0);
     client.close().await;
     router.shutdown().await.unwrap();
+}
+
+/// Says nothing, ever, and counts itself while it lives.
+struct Silent(Arc<AtomicU32>);
+
+impl MediaSource for Silent {
+    fn next_packet(&mut self) -> Option<(PacketHeader, Vec<u8>)> {
+        unreachable!("the node polls")
+    }
+    fn poll_packet(&mut self, wait: Duration) -> Polled {
+        std::thread::sleep(wait.min(Duration::from_millis(50)));
+        Polled::Idle
+    }
+    fn interval(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+impl Drop for Silent {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// A subscriber leaves while its source has nothing to say: the source, and
+/// the thread it waits on, go with it.
+#[tokio::test(flavor = "current_thread")]
+async fn a_silent_source_does_not_outlive_its_subscriber() {
+    let live = Arc::new(AtomicU32::new(0));
+    let made = live.clone();
+    let (node, addr) = node_from(Arc::new(move |_: &Subscribe| -> Box<dyn MediaSource> {
+        made.fetch_add(1, Ordering::Relaxed);
+        Box::new(Silent(made.clone()))
+    }))
+    .await;
+    let client = Client::bind(None, None, false).await.unwrap();
+    let seen = client
+        .subscribe(&addr, &ANY, 1, Duration::from_millis(500), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(seen.received, 0);
+    client.close().await;
+    let gone = async {
+        while live.load(Ordering::Relaxed) > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), gone)
+        .await
+        .expect("the source is dropped");
+    node.shutdown().await;
 }

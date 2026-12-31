@@ -1157,11 +1157,11 @@ and 6 to 14 % of small ones.
 - `aes`, `polyval` at `s`: 23,867,488 -> 22,881,678 and 1,044 B smaller; 3 does
   far more for its 4 KB. `p256` at 3: 89,024,772, 1.8 % under `s` for 15 KB.
 
-Read, not run, and left: a neighbour-telemetry subscriber that leaves is noticed only at
-the next telemetry event, so its blocking thread and channel stay until then
-(`NeighbourMedia::next_packet` waits again on each timeout); the change
-belongs with the bridge. Both firmware lockfiles are behind their manifests
-(`--locked` refuses them, before this work as after).
+Fixed 2026-12-30: a neighbour-telemetry subscriber that left was noticed only
+at the next telemetry event, so its blocking thread and channel stayed until
+then. `MediaSource::poll_packet` waits a bounded time and the node looks at
+the subscriber in between. Also: a verified adoption clears the provisional
+mark, and both firmware lockfiles match their manifests again.
 
 ### Gate
 
