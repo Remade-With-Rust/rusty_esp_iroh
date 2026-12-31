@@ -680,17 +680,23 @@ mod tests {
         let mut c = quic::ClientConnection::new(client, v, name, vec![1]).unwrap();
         let mut s = quic::ServerConnection::new(server, v, vec![2]).unwrap();
         let mut keys = [Vec::new(), Vec::new()];
+        // What is written before a change of keys goes over by itself, as a
+        // transport sends it: rustls refuses a message that spans two keys.
         for _ in 0..8 {
-            let mut buf = Vec::new();
-            while let Some(change) = c.write_hs(&mut buf) {
+            loop {
+                let mut buf = Vec::new();
+                let change = c.write_hs(&mut buf);
+                s.read_hs(&buf).unwrap();
+                let Some(change) = change else { break };
                 keys[0].push(change);
             }
-            s.read_hs(&buf).unwrap();
-            buf.clear();
-            while let Some(change) = s.write_hs(&mut buf) {
+            loop {
+                let mut buf = Vec::new();
+                let change = s.write_hs(&mut buf);
+                c.read_hs(&buf).unwrap();
+                let Some(change) = change else { break };
                 keys[1].push(change);
             }
-            c.read_hs(&buf).unwrap();
         }
         assert!(!c.is_handshaking() && !s.is_handshaking());
         assert_eq!((keys[0].len(), keys[1].len()), (2, 2));
