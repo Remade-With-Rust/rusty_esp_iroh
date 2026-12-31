@@ -1090,7 +1090,7 @@ when the cipher takes it.
 | three whole handshakes, x86-64 | `s`, fat LTO | 49,828,546 | 49,539,009 |
 | three whole handshakes, x86-64 | 3, fat LTO | 42,355,781 | 42,110,899 |
 
-The second row is 0.39 %; the last, which has everything but noq in it, 0.60 %.
+The second row is 0.39 %; the fourth, which has everything but noq in it, 0.60 %.
 
 ### The tree as a whole
 
