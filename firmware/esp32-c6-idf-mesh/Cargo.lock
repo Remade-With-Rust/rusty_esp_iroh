@@ -21,6 +21,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures 0.2.17",
+ "zeroize",
 ]
 
 [[package]]
@@ -3512,13 +3513,13 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_esp_core"
-version = "0.1.2"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70563ca3f8e8ebb1b72543705030bdf152e01221b794f077c112fb4e0b681b6c"
+checksum = "eb12b849e7dff56f2b29f05dadfa3254ceaf7c79de6ee9a13a953fb21a0cf4b1"
 
 [[package]]
 name = "rusty_esp_iroh-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "postcard",
  "rusty_esp_core",
@@ -3530,7 +3531,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-esp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embuild",
  "esp-idf-svc",
@@ -3542,7 +3543,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -3562,10 +3563,11 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-core"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "337743022234681e7b60b217b0be5bf4532f346d6552102179a47b040729aee3"
+checksum = "a7eb04e6b44dfbef1fe98463248d690751bbbe1d44df20913624925e8b6d803d"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
  "bs58",
  "ecdsa",
@@ -3580,9 +3582,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-esp"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "117efe5b417173b44d5f6e5141ebf5e4b0d5a10c93a618b08d94f86ccd7ba3e0"
+checksum = "1cf059075a3e5bda6e6d47ff56e5bc88a998a722b8b913d1f9e27eb3331a4f16"
 dependencies = [
  "embuild",
  "esp-idf-svc",

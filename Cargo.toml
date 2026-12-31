@@ -39,13 +39,13 @@ rusty_esp_iroh-host = { path = "crates/rusty_esp_iroh-host", version = "0.1.1", 
 # mid-core result stopped compiling (the committed lock hid it from every job
 # but the firmware build, which re-resolves). A published version cannot move
 # under us that way.
-rusty_esp_core = { version = "0.1.2", default-features = false }
-rusty_esp_mid-core = { version = "0.1.2", default-features = false }
-rusty_esp_video-core = { version = "0.1.2", default-features = false }
+rusty_esp_core = { version = "0.1.5", default-features = false }
+rusty_esp_mid-core = { version = "0.1.4", default-features = false }
+rusty_esp_video-core = { version = "0.1.7", default-features = false }
 # 0.3: the signal set's setup session (enc-ble) broke the provisioning
 # service; the bridge uses the link, which did not change, but a 0.x minor
 # is a new major to cargo, and signal's main is 0.3.
-rusty_esp_signal-core = { version = "0.3.0", default-features = false }
+rusty_esp_signal-core = { version = "0.3.1", default-features = false }
 
 # Wire serialization for the janus/* ALPNs (Layer 1 may use serde; Layer 0 stays serde-free).
 serde = { version = "1", default-features = false, features = ["derive"] }
@@ -76,4 +76,4 @@ codegen-units = 1
 # exists because `[patch]` matches on PACKAGE name and the fork's package is
 # `rusty_json_turbo`. See that repository's `crates/serde_json-shim/`.
 [patch.crates-io]
-serde_json = { git = "https://github.com/Remade-With-Rust/rusty_json_turbo", branch = "master" }
+serde_json = { git = "https://github.com/Remade-With-Rust/rusty_json_turbo", tag = "rusty_json_turbo-v0.3.3" }
