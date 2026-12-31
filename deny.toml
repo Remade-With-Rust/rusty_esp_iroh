@@ -56,4 +56,6 @@ allow-git = [
   # n0's rustls-rustcrypto branch: the pure-Rust TLS provider iroh needs to
   # build for Xtensa, and what keeps ring/aws-lc out of the host graph too.
   "https://github.com/n0-computer/rustls-rustcrypto",
+  # The house serde_json fork: the whole graph is swapped onto it.
+  "https://github.com/Remade-With-Rust/rusty_json_turbo",
 ]
