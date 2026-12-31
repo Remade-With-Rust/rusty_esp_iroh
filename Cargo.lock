@@ -21,6 +21,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures 0.2.17",
+ "zeroize",
 ]
 
 [[package]]
@@ -134,6 +135,12 @@ checksum = "c049c0be4daef0b145cb3555416b3b8ef5b7888a38aea1a3a155801fe7b0810b"
 dependencies = [
  "rustversion",
 ]
+
+[[package]]
+name = "array-const-fn-init"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bcb85e548c05d407fa6faff46b750ba287714ef32afc0f5e15b4641ffd6affb"
 
 [[package]]
 name = "arrayvec"
@@ -298,15 +305,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2",
-]
-
-[[package]]
-name = "bs58"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
-dependencies = [
- "tinyvec",
 ]
 
 [[package]]
@@ -594,16 +592,6 @@ dependencies = [
 
 [[package]]
 name = "core-foundation"
-version = "0.9.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91e195e091a93c46f7102ec7818a2aa394e1e1771c3ab4825963fa03e45afb8f"
-dependencies = [
- "core-foundation-sys",
- "libc",
-]
-
-[[package]]
-name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6"
@@ -729,9 +717,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "4.1.3"
+version = "4.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
+checksum = "00ec63202285a38b173f6a32e4d8accb41002d00329bffad4e59b9f2741dc8e2"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
@@ -745,9 +733,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "6c9d0676e79dd3ef3a892be92b0f85c903a7a26b8ddd51f6af3eee884bfcdb57"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -1035,7 +1023,7 @@ version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
 dependencies = [
- "curve25519-dalek 4.1.3",
+ "curve25519-dalek 4.1.4",
  "ed25519 2.2.3",
  "serde",
  "sha2 0.10.9",
@@ -1049,7 +1037,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.1",
  "ed25519 3.0.0",
  "rand_core 0.10.1",
  "serde",
@@ -1493,9 +1481,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1831,9 +1819,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hickory-net"
-version = "0.26.1"
+version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2295ed2f9c31e471e1428a8f88a3f0e1f4b27c15049592138d1eebe9c35b183"
+checksum = "ea9b43710d47761c90da994eeec7e1bee50095f2b4bcdfd42acd67ca5f814e47"
 dependencies = [
  "async-trait",
  "cfg-if",
@@ -1855,9 +1843,9 @@ dependencies = [
 
 [[package]]
 name = "hickory-proto"
-version = "0.26.1"
+version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bab31817bfb44672a252e97fe81cd0c18d1b2cf892108922f6818820df8c643"
+checksum = "927c672dc4fd1e4b7cfcb7b751fe1d5766638080b8d243b78165ef660c2061e7"
 dependencies = [
  "data-encoding",
  "idna",
@@ -1875,9 +1863,9 @@ dependencies = [
 
 [[package]]
 name = "hickory-resolver"
-version = "0.26.1"
+version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0d58d28879ceecde6607729660c2667a081ccdc082e082675042793960f178c"
+checksum = "e847eb9a1b4e6bd038c2ff9400aff8ba02b450baa7f691bc56359c9af0418145"
 dependencies = [
  "cfg-if",
  "futures-util",
@@ -2290,7 +2278,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ccf4cde68a02ef03c0095ab2c031c6adfe508f3bc8e7c258558a027ebe64a8e"
 dependencies = [
- "curve25519-dalek 5.0.0",
+ "curve25519-dalek 5.1.1",
  "data-encoding",
  "data-encoding-macro",
  "derive_more",
@@ -3491,13 +3479,15 @@ dependencies = [
 
 [[package]]
 name = "prefix-trie"
-version = "0.8.4"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cf6e3177f0684016a5c209b00882e15f8bdd3f3bb48f0491df10cd102d0c6e7"
+checksum = "77fe9ec8fb906114b52bc2e9aa142ac11817d0fcd33a32fb2feb94d823ad9a4d"
 dependencies = [
+ "array-const-fn-init",
  "either",
  "ipnet",
  "num-traits",
+ "smallvec",
 ]
 
 [[package]]
@@ -3793,14 +3783,14 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.43"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0283386ce02abc0151e1761d08802dfe86c173b0b494af5cbc086574e453da06"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "log",
  "once_cell",
  "rustls-pki-types",
- "rustls-webpki 0.103.15",
+ "rustls-webpki 0.103.17",
  "subtle",
  "zeroize",
 ]
@@ -3833,7 +3823,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26d1e2536ce4f35f4846aa13bff16bd0ff40157cdb14cc056c7b14ba41233ba0"
 dependencies = [
- "core-foundation 0.10.1",
+ "core-foundation",
  "core-foundation-sys",
  "jni 0.22.4",
  "log",
@@ -3841,7 +3831,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "rustls-platform-verifier-android",
- "rustls-webpki 0.103.15",
+ "rustls-webpki 0.103.17",
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
@@ -3894,9 +3884,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.15"
+version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "ring",
  "rustls-pki-types",
@@ -3911,15 +3901,15 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_esp_core"
-version = "0.1.2"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70563ca3f8e8ebb1b72543705030bdf152e01221b794f077c112fb4e0b681b6c"
+checksum = "bd715e236bb1cbfd7f24fce018d5c0a180b73a892a28a1c06223895a3c0d5a18"
 
 [[package]]
 name = "rusty_esp_dsp"
-version = "0.1.1"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9301a927de1afec792f07068e9f222a5327ea5d55c4b29c53a29478d2293d951"
+checksum = "998958264a7726c1cbceddccfbcb99cff1b709f1271df7a344411a2b948c7682"
 dependencies = [
  "libm",
  "rusty_esp_core",
@@ -3927,9 +3917,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_image-core"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cad8b0d928de7155f84d2340ba52a3ec50cdf9c69db9f03cb00c387071b9916"
+checksum = "86a8162f481332d0b53aec1d59e95a1625608955b9cda3d4e27f07537e267eb2"
 dependencies = [
  "embedded-hal 1.0.0",
  "rusty_esp_core",
@@ -3938,7 +3928,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rusty_esp_iroh-core",
  "rusty_esp_iroh-esp",
@@ -3946,7 +3936,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-bridge"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "env_logger",
  "log",
@@ -3963,7 +3953,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "postcard",
  "rusty_esp_core",
@@ -3975,7 +3965,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-esp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "embedded-storage",
  "embuild",
@@ -3990,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4015,12 +4005,12 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-core"
-version = "0.1.2"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "337743022234681e7b60b217b0be5bf4532f346d6552102179a47b040729aee3"
+checksum = "94be03c246143f8881dd2238e474a53f8bb2af3828a0faa875b4fbb079741373"
 dependencies = [
+ "aes-gcm",
  "base64",
- "bs58",
  "ecdsa",
  "mid-signer",
  "mid-types",
@@ -4033,9 +4023,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-esp"
-version = "0.1.2"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "117efe5b417173b44d5f6e5141ebf5e4b0d5a10c93a618b08d94f86ccd7ba3e0"
+checksum = "3fd47c900ece55ffbaab3eab02c6dbed00ffcd1bd7abb9e05c921a47f31ebcd9"
 dependencies = [
  "embuild",
  "esp-idf-svc",
@@ -4044,9 +4034,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_signal-core"
-version = "0.3.0"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64c69a3f49913da9203e492750d2913bc9f2d0b0fd2a148c6d4962005394f3cf"
+checksum = "a1860c3c77ceee7f4498d9021f0e27243dc94dcf74b175c3847c5489c2dc9c3c"
 dependencies = [
  "chacha20poly1305",
  "hkdf",
@@ -4062,9 +4052,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_video-core"
-version = "0.1.2"
+version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7a24ac936cd93308a22c2e7cdd6858dcc7390b7af713be27dabd278cfe4dbfc"
+checksum = "065cc800ce54db8b5f762b942d2835fe989ba77a1ca7e329ac433e40323db3a1"
 dependencies = [
  "rusty_esp_core",
  "rusty_esp_image-core",
@@ -4073,9 +4063,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264"
-version = "0.14.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbb2ab8d07183ba1d866da7406389d1cd1a0bfc4e3aaf233b6898999b22674c6"
+checksum = "4ef074c5754773a86c4e749b6ee5149e337c06797a087d5d47aea97701482f9c"
 dependencies = [
  "rusty_h264-common",
  "rusty_h264-decoder",
@@ -4084,9 +4074,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264-common"
-version = "0.14.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ac00c7ea77d77ebdb9e6c546954d058e5c55d3fca07adc7994136628c217919"
+checksum = "ebddfa2476fec476ab121ca86f91ccef53b5468c87240334dba50fb9336d6f11"
 dependencies = [
  "bytemuck",
  "once_cell",
@@ -4096,26 +4086,26 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264-decoder"
-version = "0.14.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa508f74bc21a256f48625a5fa25cd678ec3a4382e0af7b65a7c7a25cb47fd8f"
+checksum = "06cbe74e470565903843c02b80c414b659ce6cf2cf780a9f17989756d695684d"
 dependencies = [
  "rusty_h264-common",
 ]
 
 [[package]]
 name = "rusty_h264-encoder"
-version = "0.14.0"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08396baa00207203cdb68e78b59eff9b10ad3895b505a12338667fdea3205da4"
+checksum = "8624804c35dfd5e832a16fb68bde3794d2e21d92d22d4820f6d3d7c7daddb747"
 dependencies = [
  "rusty_h264-common",
 ]
 
 [[package]]
 name = "rusty_json_turbo"
-version = "0.3.0"
-source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?branch=master#3ef675c8f97f03c17a2b95b424be27d083808d25"
+version = "0.3.3"
+source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?tag=rusty_json_turbo-v0.3.3#e70de91736aedc232e4f2af5e0b943cfeb69d702"
 dependencies = [
  "itoa",
  "memchr",
@@ -4127,8 +4117,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_json_turbo-accel"
-version = "0.3.0"
-source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?branch=master#3ef675c8f97f03c17a2b95b424be27d083808d25"
+version = "0.3.3"
+source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?tag=rusty_json_turbo-v0.3.3#e70de91736aedc232e4f2af5e0b943cfeb69d702"
 
 [[package]]
 name = "ryu"
@@ -4196,7 +4186,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
 dependencies = [
  "bitflags 2.13.1",
- "core-foundation 0.10.1",
+ "core-foundation",
  "core-foundation-sys",
  "libc",
  "security-framework-sys",
@@ -4277,7 +4267,7 @@ dependencies = [
 [[package]]
 name = "serde_json"
 version = "1.0.151"
-source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?branch=master#3ef675c8f97f03c17a2b95b424be27d083808d25"
+source = "git+https://github.com/Remade-With-Rust/rusty_json_turbo?tag=rusty_json_turbo-v0.3.3#e70de91736aedc232e4f2af5e0b943cfeb69d702"
 dependencies = [
  "rusty_json_turbo",
 ]
@@ -4629,12 +4619,12 @@ dependencies = [
 
 [[package]]
 name = "system-configuration"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a13f3d0daba03132c0aa9767f98351b3488edc2c100cda2d2ec2b04f3d8d3c8b"
+checksum = "501336eb7ba9e417300a6a0fa985721065467aa83a6dcf0422a8e43e4c0328fa"
 dependencies = [
  "bitflags 2.13.1",
- "core-foundation 0.9.4",
+ "core-foundation",
  "system-configuration-sys",
 ]
 
@@ -4661,7 +4651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
  "windows-sys 0.61.2",
@@ -4783,9 +4773,9 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -5067,9 +5057,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -5243,18 +5233,18 @@ dependencies = [
 
 [[package]]
 name = "webpki-root-certs"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b96554aa2acc8ccdb7e1c9a58a7a68dd5d13bccc69cd124cb09406db612a1c9b"
+checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
 ]
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
@@ -5657,7 +5647,7 @@ version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7e468321c81fb07fa7f4c636c3972b9100f0346e5b6a9f2bd0603a52f7ed277"
 dependencies = [
- "curve25519-dalek 4.1.3",
+ "curve25519-dalek 4.1.4",
  "rand_core 0.6.4",
 ]
 

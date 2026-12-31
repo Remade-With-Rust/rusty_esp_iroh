@@ -1014,3 +1014,162 @@ building.
 lives, so a board flashed with the new table mints a NEW DID; the old one is
 in a partition nothing reads any more. That is correct and it is a one-way
 step for any device already carrying an identity.
+
+## Fewer instructions per request and per packet (2026-12-30)
+
+Counts, not times: the same bench source built for riscv32imac (the C6's
+ISA) over this tree and over the tree before it, retired instructions counted
+inside the measured region, every output hashed into an anchor that did not
+move. Fixtures are made outside the region. The profile is the mesh
+firmwares' own: `opt-level = "z"`, `lto = false`. An earlier version of this
+entry quoted fat LTO, which they do not use, and a byte-wise `memcpy`, which
+ESP-IDF does not use; the media rows below copy by words.
+
+### Wins, each its own commit
+
+| vein | change | instrument | before | after |
+|---|---|---|---:|---:|
+| a key set up again on every use | owner pin compared as bytes, not decompressed | Manifest, Time, Ticket, Ping to a pinned node | 1,763,807 | 18,036 |
+| | | 3 signed Telemetry, 1 update offer | 113,032,471 | 111,287,038 |
+| | QUIC header key kept expanded | 48 full packets out, 24 in | 24,515,777 | 23,868,641 |
+| | | 64 small packets in, a third damaged | 4,228,262 | 3,653,030 |
+| the RPC frame walked byte by byte | byte fields cross postcard as one string | a bridge lists 3 neighbours | 32,535 | 8,216 |
+| the sidecar's JSON built to be thrown away | hex from a table | home computer's poll | 673,207 | 461,113 |
+| | | bridge of 2 neighbours | 978,553 | 679,345 |
+| | replies written, no `Value` tree | home computer's poll | 461,113 | 263,295 |
+| | | bridge of 2 neighbours | 679,345 | 440,897 |
+| made before anyone asked for it | device UUID and node id made once | home computer's poll | 262,915 | 161,911 |
+| | TLS record ciphers left for the first record | one connection, a node's side | 2,266,238 | 2,197,186 |
+| | | the same in the firmwares' new profile | 1,826,053 | 1,773,717 |
+| a media packet copied on its way to QUIC | datagram built where it is sent from | 60 packets of 40..320 B | 86,741 | 71,233 |
+| | frame handed over, not copied | 60 frames of 5..9 KB | 866,692 | 62,864 |
+
+The sixth vein is the firmwares' profile itself:
+
+| crates (firmware `Cargo.toml`) | level | instrument | all at `z` | after | flash |
+|---|---|---|---:|---:|---:|
+| `aes`, `polyval`, `ghash` and six more | 3 | 48 full packets out, 24 in | 23,868,641 | 18,898,070 | +3,944 B |
+| | | 8 connections of 8 small packets | 6,645,666 | 5,585,306 | |
+| `p256`, `crypto-bigint` | `s` | 5 signed RPCs | 146,310,656 | 90,694,695 | +1,244 B |
+| | | 7 tickets parsed | 1,837,329 | 1,190,001 | |
+| `curve25519-dalek` | `s` | 2 X25519 exchanges, both ends | 18,674,272 | 17,171,142 | -828 B |
+| | | one Ed25519 signature made, one checked | 6,405,553 | 5,864,258 | |
+
+App image with these lines, C6: 4,341,936 -> 4,346,192 B; S3: 4,404,256 B (all
+before the record ciphers below);
+the partition is 6 MiB. Not measured: the Xtensa count, and what the longer
+AES code does to the S3's instruction cache; both want a board. A generated
+cell with two 0x3e0000 app slots has little room, so check the fit there
+before copying the lines.
+
+### The TLS record ciphers nobody used
+
+rustls makes a TLS record cipher for each traffic secret of a handshake, four
+on each side: two for the handshake, two for the traffic after it. It does so
+for a QUIC connection too, which has no records. Each one is an AES key
+schedule, one AES block and a GHASH key, dropped unused. The provider's suite
+hands out a cipher now that keeps its key and sets itself up at the first
+record. A connection to a relay does send records and gets the same bytes and
+the same errors as before (compared in `records_are_the_suites_own`, and
+`a_tls_connection_still_seals_its_records` against a peer without the
+change); `a_quic_handshake_makes_no_record_cipher` counts zero.
+
+A key waits in an `AeadKey`, which is wiped on drop, and is replaced by zeros
+when the cipher takes it.
+
+| instrument | profile | before | after |
+|---|---|---:|---:|
+| a node's side: 18 keys, 9 packets of a sidecar request | firmwares' | 1,826,053 | 1,773,717 |
+| that and X25519, Ed25519 of the same connection | firmwares' | 13,439,314 | 13,386,978 |
+| a relay's TLS connection, 24 records each way | firmwares' | 11,004,469 | 10,995,236 |
+| three whole handshakes, rustls on both ends, x86-64 without AES-NI | firmwares' | 52,898,291 | 52,582,979 |
+| a node's side, keys and packets | `z`, fat LTO | 2,043,032 | 1,977,236 |
+| a node's side, keys and packets | `s`, fat LTO | 1,704,430 | 1,650,582 |
+| a node's side, keys and packets | 3, fat LTO | 1,422,122 | 1,374,470 |
+| three whole handshakes, x86-64 | `z`, fat LTO | 53,721,974 | 53,296,306 |
+| three whole handshakes, x86-64 | `s`, fat LTO | 49,828,546 | 49,539,009 |
+| three whole handshakes, x86-64 | 3, fat LTO | 42,355,781 | 42,110,899 |
+
+The second row is 0.39 %; the fourth, which has everything but noq in it, 0.60 %.
+
+### The tree as a whole
+
+Source changes only, no firmware lines; the anchors match in every cell.
+
+| instrument | `z`, no LTO (firmwares) | `z`, fat LTO | `s`, fat LTO | 3, fat LTO |
+|---|---:|---:|---:|---:|
+| Manifest, Time, Ticket, Ping, anonymous | 1,753,910 -> 9,619 | 1,747,662 -> 8,959 | 1,087,242 -> 7,298 | 1,042,796 -> 5,172 |
+| 3 signed Telemetry, 1 update offer | 112,553,491 -> 110,798,609 | 107,669,446 -> 105,834,455 | 57,662,107 -> 56,581,099 | 50,683,928 -> 49,645,041 |
+| 5 signed RPCs | 147,721,299 -> 146,310,921 | 139,173,810 -> 137,434,039 | 73,615,276 -> 72,771,584 | 62,905,805 -> 62,118,808 |
+| home computer's poll | 673,209 -> 162,342 | 570,652 -> 149,743 | 472,561 -> 121,712 | 394,706 -> 71,019 |
+| 9 status, 1 ping | 577,031 -> 182,923 | 476,181 -> 164,495 | 394,424 -> 131,213 | 300,568 -> 79,570 |
+| bridge of 2 neighbours | 899,306 -> 257,741 | 764,749 -> 233,352 | 651,291 -> 189,028 | 538,617 -> 109,550 |
+| bridge of 6 neighbours | 3,138,462 -> 727,587 | 2,815,835 -> 695,561 | 2,488,291 -> 582,933 | 2,289,526 -> 329,568 |
+| a bridge lists 3 neighbours | 32,535 -> 8,219 | 27,608 -> 7,661 | 12,405 -> 6,256 | 12,119 -> 5,053 |
+| 60 packets of 40..320 B | 86,381 -> 74,117 | 51,373 -> 42,106 | 41,243 -> 31,922 | 35,334 -> 20,868 |
+| 60 frames of 5..9 KB | 851,644 -> 56,027 | 816,621 -> 24,016 | 755,785 -> 15,647 | 698,989 -> 8,523 |
+| 4 tickets minted | 22,769 -> 22,769 | 22,190 -> 22,178 | 24,303 -> 24,303 | 24,020 -> 24,020 |
+| 7 tickets parsed | 1,837,324 -> 1,837,329 | 1,830,619 -> 1,830,559 | 1,145,356 -> 1,145,362 | 1,069,588 -> 1,069,626 |
+
+### What these are a share of
+
+A request comes on a connection of its own, and the connection is most of it:
+about 12.5 M on each side at `z` (X25519 4.7 M, Ed25519 6.4 M, the packets, and
+SHA-256). Against that the owner pin is worth 3.4 % of a request, a bridge's
+hex up to 1.9 % (six neighbours) and 0.24 % (two), the typed replies 0.17 to
+0.3 %, the byte fields 0.2 % where a bridge lists its neighbours and next to
+nothing elsewhere, the UUID about 0.1 %. The large RPC bodies of an earlier
+version of this entry (`Call`, `Result`) are not traffic: the node answers
+`Call` with `Unsupported`. On the way out a media datagram saves 0.4 % of what
+sealing it costs, a camera frame 0.5 %. The header key is 3 % of a full packet
+and 6 to 14 % of small ones.
+
+### Bugs found on the way, with tests seen to fail first
+
+- A media source that ended lost its last packets: the handler returned, the
+  connection dropped, the queue went with it (4 frames sent, 0 received).
+- `Client::subscribe` could not reach its deadline while a packet it was
+  reading had stalled.
+- A media packet between the path's datagram limit and 1,200 bytes was
+  refused by QUIC, counted as a send error and lost; it goes as a stream now.
+
+### Tried and put back
+
+- A frame written behind its own length prefix (e9b4276): 750 instructions a
+  request, 0.006 %; 0.06 % on kilobyte bodies nobody sends. Reverted.
+- The neighbour table made only for the op that lists it (794babb): 4,800 a
+  request on a bridge of two, 7,400 on one of six, 0.04 to 0.06 %. Reverted,
+  and `sidecar::handle_with` with it.
+- The next key phase's packet keys set up at their first use: not tried, on
+  purpose. noq makes them ahead because RFC 9001 section 6.3 asks for it: a
+  receiver that sets a key up on seeing the phase bit tells an attacker, by
+  its timing, what the protected bit was.
+- `sha2` at 3: an update's digest 22,508,645 -> 15,862,273 for 256 KB, a
+  handshake's hashing 1,294,569 -> 1,019,485 (2 % of a connection), but
+  52 KB more code (`s`: 22 KB for 2 %). Not worth the flash here; worth knowing
+  for a part with room to spare.
+- `PacketHeader::encode` always inlined: 74,117 -> 72,200 on small packets
+  without LTO, but 65,686 -> 67,308 with it.
+- base32 five bytes at a time: encoding 22,190 -> 22,355 (worse); decoding by
+  table 1,830,595 -> 1,821,087 over seven tickets while minting rose to
+  22,811. A ticket's parse is the square root in its DID; a ticket is read
+  once per pairing.
+- `aes`, `polyval` at `s`: 23,867,488 -> 22,881,678 and 1,044 B smaller; 3 does
+  far more for its 4 KB. `p256` at 3: 89,024,772, 1.8 % under `s` for 15 KB.
+
+Fixed 2026-12-30: a neighbour-telemetry subscriber that left was noticed only
+at the next telemetry event, so its blocking thread and channel stayed until
+then. `MediaSource::poll_packet` waits a bounded time and the node looks at
+the subscriber in between. Also: a verified adoption clears the provisional
+mark, and both firmware lockfiles match their manifests again.
+
+### Gate
+
+`cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets
+-- -D warnings`, `cargo test --locked --workspace` (51 passed) and the core's
+four `no_std` checks (riscv32imac and imafc, with and without `alloc`): all
+exit 0 on the last source commit; each of the four commits before this entry
+also compiles its tests alone. Decoders and handlers compared with the tree
+before, four seeds of 20,000 rounds of valid, damaged and random input: same
+answers, same errors, on every one. Both mesh firmwares build from these
+sources (C6 4,345,536 B, S3 4,403,264 B). Nothing was run on a board.

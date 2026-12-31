@@ -51,7 +51,8 @@ rustls = { version = "0.23", default-features = false }
 # `rustls-rustcrypto-gated` (2026-09-16) because crates.io cannot carry a git dependency
 # and the chip must be able to select P-256 alone. The `package` rename keeps the source as it was.
 rustls-rustcrypto = { package = "rustls-rustcrypto-gated", version = "0.0.2-alpha", default-features = false, features = ["std", "p256"] }
-aes = "0.8"
+# `zeroize`: the QUIC header keys are kept expanded and must be wiped on drop.
+aes = { version = "0.8", features = ["zeroize"] }
 aes-gcm = "0.10"
 
 [dev-dependencies]

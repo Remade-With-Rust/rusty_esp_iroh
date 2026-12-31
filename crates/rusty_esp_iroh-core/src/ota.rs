@@ -52,6 +52,7 @@ pub struct OtaManifest {
     /// The maker's `did:mata`, whose key signed this.
     pub maker_did: String,
     /// 64-byte low-s P-256 signature over [`OtaManifest::prehash`].
+    #[serde(with = "crate::octets")]
     pub sig: Vec<u8>,
 }
 

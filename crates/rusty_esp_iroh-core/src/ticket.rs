@@ -209,7 +209,7 @@ impl Ticket {
         if count > MAX_ADDRS {
             return Err(Error::InvalidFormat);
         }
-        for i in 0..count {
+        for slot in &mut t.addrs[..count] {
             let addr = match r.u8()? {
                 4 => {
                     let ip = r.take(4)?;
@@ -231,7 +231,7 @@ impl Ticket {
                 }
                 _ => return Err(Error::InvalidFormat),
             };
-            t.addrs[i] = Some(addr);
+            *slot = Some(addr);
         }
         if r.pos != bytes.len() {
             return Err(Error::InvalidFormat);

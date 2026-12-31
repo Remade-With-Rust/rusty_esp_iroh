@@ -11,12 +11,12 @@
 //! The node is `std` and runs unchanged on the host and on ESP-IDF; what a
 //! chip adds (NVS, Wi-Fi, SNTP, mDNS) lives in `rusty_esp_iroh-esp`.
 
+use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bytes::Bytes;
 use iroh::Endpoint;
 use iroh::endpoint::Connection;
 use iroh::endpoint::presets;
@@ -111,10 +111,40 @@ impl core::fmt::Debug for Extras {
     }
 }
 
+/// The provisional mark of a pin taken without a signature check, as
+/// `rusty_esp_mid_core::settings_adoption` (0.1.4) spells it.
+const KV_PIN_PROVISIONAL: &str = "mid.owner.prov";
+
+/// How long a source may keep the node from seeing its subscriber is gone.
+const SOURCE_POLL: Duration = Duration::from_secs(1);
+
+/// What a [`MediaSource`] had when it was asked.
+#[derive(Debug)]
+pub enum Polled {
+    /// The next packet.
+    Packet(PacketHeader, Vec<u8>),
+    /// Nothing yet; ask again.
+    Idle,
+    /// The stream is over.
+    End,
+}
+
 /// Produces media packets for one subscriber.
 pub trait MediaSource: Send {
     /// The next packet, or `None` when the stream is over.
     fn next_packet(&mut self) -> Option<(PacketHeader, Vec<u8>)>;
+    /// The next packet, waiting about `wait` for it. The node asks through
+    /// this and looks between two calls whether its subscriber is still
+    /// there. A source that can be quiet for long implements it, or its
+    /// thread outlives the subscriber until something happens; the default
+    /// waits for as long as [`next_packet`](Self::next_packet) does.
+    fn poll_packet(&mut self, wait: Duration) -> Polled {
+        let _ = wait;
+        match self.next_packet() {
+            Some((header, payload)) => Polled::Packet(header, payload),
+            None => Polled::End,
+        }
+    }
     /// How long to wait between packets.
     fn interval(&self) -> Duration;
 }
@@ -128,6 +158,10 @@ pub struct DeviceState {
     manifest: Vec<u8>,
     manifest_sig: [u8; 64],
     did: String,
+    /// The endpoint id and the DID-derived UUID as the sidecar contract
+    /// spells them: fixed for as long as the node is bound.
+    node_id: String,
+    uuid: String,
     config: NodeConfig,
     kv: Mutex<Box<dyn Kv + Send>>,
     pin: Mutex<Option<OwnerPin>>,
@@ -185,6 +219,9 @@ impl DeviceState {
         kv.put(KV_OWNER_PIN, &enc).map_err(RpcError::from)?;
         kv.put(KV_ADOPTION, adoption_bytes)
             .map_err(RpcError::from)?;
+        // this pin rests on a verified signature, unlike one a statement on
+        // the cable may have left marked
+        kv.remove(KV_PIN_PROVISIONAL).map_err(RpcError::from)?;
         *self.pin.lock().expect("pin lock") = Some(pin);
         Ok(())
     }
@@ -272,16 +309,11 @@ impl DeviceState {
         }
     }
 
-    fn sidecar_info<'a>(
-        &'a self,
-        node_id: &'a str,
-        direct: &'a [&'a str],
-        uuid: &'a str,
-    ) -> DeviceInfo<'a> {
+    fn sidecar_info<'a>(&'a self, direct: &'a [&'a str]) -> DeviceInfo<'a> {
         DeviceInfo {
             did: &self.did,
             model: &self.config.model,
-            box_device_id: uuid,
+            box_device_id: &self.uuid,
             pair_state: if self.pin().is_some() {
                 PairState::Paired
             } else {
@@ -290,7 +322,7 @@ impl DeviceState {
             tier: Tier::BestEffort,
             maker_did: None,
             fw: &self.config.firmware,
-            iroh_node_id: Some(node_id),
+            iroh_node_id: Some(&self.node_id),
             direct_addrs: direct,
             relay_urls: &[],
             boots: self.config.boot.map(|b| b.boots),
@@ -364,11 +396,15 @@ impl Node {
             .map_err(|e| HostError::Bind(format!("{e:?}")))?;
 
         let did = identity.did_string();
+        let node_id = identity.endpoint_id().to_string();
+        let uuid = sidecar::device_uuid(&did);
         let state = Arc::new(DeviceState {
             identity,
             manifest: manifest_bytes,
             manifest_sig,
             did,
+            node_id,
+            uuid,
             config,
             kv: Mutex::new(kv),
             pin: Mutex::new(pin),
@@ -475,15 +511,13 @@ impl Node {
     /// as `iroh_direct`.
     #[must_use]
     pub fn sidecar_txt(&self, ips: &[IpAddr]) -> Vec<(String, String)> {
-        let node_id = self.endpoint.id().to_string();
         let port = self.port();
         let direct: Vec<String> = ips
             .iter()
             .map(|ip| SocketAddr::new(*ip, port).to_string())
             .collect();
         let direct_refs: Vec<&str> = direct.iter().map(String::as_str).collect();
-        let uuid = sidecar::device_uuid(&self.state.did);
-        sidecar::txt_record(&self.state.sidecar_info(&node_id, &direct_refs, &uuid))
+        sidecar::txt_record(&self.state.sidecar_info(&direct_refs))
     }
 
     /// Whether an owner is pinned.
@@ -735,9 +769,7 @@ impl ProtocolHandler for Sidecar {
             .await
             .map_err(AcceptError::from_err)?;
         let ticket = self.0.ticket_text.lock().expect("ticket lock").clone();
-        let uuid = sidecar::device_uuid(&self.0.did);
-        let node_id = self.0.identity.endpoint_id().to_string();
-        let info = self.0.sidecar_info(&node_id, &[], &uuid);
+        let info = self.0.sidecar_info(&[]);
         let neighbours = self
             .0
             .neighbours
@@ -769,6 +801,11 @@ impl Drop for LiveGuard<'_> {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
+
+/// Frames a source that ended is waited for: the last ones, sent as streams.
+const TAIL_STREAMS: usize = 8;
+/// How long it is waited for.
+const TAIL_PATIENCE: Duration = Duration::from_secs(5);
 
 struct Media {
     state: Arc<DeviceState>,
@@ -845,10 +882,16 @@ impl ProtocolHandler for Media {
         // gets a thread of its own and a short channel, so one slow
         // subscriber's source never holds the executor — and with it every
         // other subscriber — hostage. Dropping the receiver ends the thread
-        // after its next packet.
+        // after its next packet, or the next time it had none.
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(PacketHeader, Vec<u8>)>(4);
         tokio::task::spawn_blocking(move || {
-            while let Some(pkt) = source.next_packet() {
+            loop {
+                let pkt = match source.poll_packet(SOURCE_POLL) {
+                    Polled::Packet(header, payload) => (header, payload),
+                    Polled::Idle if tx.is_closed() => break,
+                    Polled::Idle => continue,
+                    Polled::End => break,
+                };
                 if tx.blocking_send(pkt).is_err() {
                     break;
                 }
@@ -859,28 +902,39 @@ impl ProtocolHandler for Media {
         });
         let closed = connection.closed();
         tokio::pin!(closed);
-        let mut buf = Vec::new();
-        loop {
+        let room = connection.datagram_send_buffer_space();
+        let mut unread = VecDeque::with_capacity(TAIL_STREAMS);
+        let ended = loop {
             let (header, payload) = tokio::select! {
-                _ = &mut closed => break,
+                _ = &mut closed => break false,
                 next = rx.recv() => match next {
                     Some(pkt) => pkt,
-                    None => break,
+                    None => break true,
                 },
             };
-            buf.clear();
-            buf.resize(HEADER_LEN, 0);
-            header
-                .encode(&mut buf[..HEADER_LEN])
-                .map_err(AcceptError::from_err)?;
-            buf.extend_from_slice(&payload);
-            let sent = if buf.len() <= alpn::MAX_MEDIA_DATAGRAM {
-                connection
-                    .send_datagram(Bytes::copy_from_slice(&buf))
-                    .is_ok()
+            // The path may hold less than `MAX_MEDIA_DATAGRAM`: until QUIC has
+            // discovered a larger MTU (which a socket that may fragment, as
+            // the ESP32's, never does) a datagram is some 30 bytes short of it.
+            let len = HEADER_LEN + payload.len();
+            let mut head = [0u8; HEADER_LEN];
+            header.encode(&mut head).map_err(AcceptError::from_err)?;
+            let sent = if len <= alpn::MAX_MEDIA_DATAGRAM
+                && connection.max_datagram_size().is_some_and(|m| len <= m)
+            {
+                let packet = crate::frame::datagram(&head, &payload);
+                connection.send_datagram(packet).is_ok()
             } else {
+                let mut chunks = crate::frame::stream(&head, payload);
                 match connection.open_uni().await {
-                    Ok(mut uni) => uni.write_all(&buf).await.is_ok() && uni.finish().is_ok(),
+                    Ok(mut uni) => {
+                        let ok =
+                            uni.write_all_chunks(&mut chunks).await.is_ok() && uni.finish().is_ok();
+                        if unread.len() == TAIL_STREAMS {
+                            unread.pop_front();
+                        }
+                        unread.push_back(uni);
+                        ok
+                    }
                     Err(_) => false,
                 }
             };
@@ -894,6 +948,22 @@ impl ProtocolHandler for Media {
                     .counters
                     .media_send_errors
                     .fetch_add(1, Ordering::Relaxed);
+            }
+        };
+        if ended {
+            // Returning drops the connection, and with it whatever is still
+            // queued or unacknowledged: the last frames of a source that ends.
+            let delivered = async {
+                for uni in &unread {
+                    let _ = uni.stopped().await;
+                }
+                while connection.datagram_send_buffer_space() < room {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                _ = &mut closed => {}
+                _ = tokio::time::timeout(TAIL_PATIENCE, delivered) => {}
             }
         }
         drop(rx);

@@ -41,6 +41,42 @@ panic = "abort"
 [profile.release.package.rustls]
 opt-level = "z"
 
+# Every byte a node sends or receives goes through these crates. At "z" the
+# AES rounds and the GHASH multiply are cut into shared out-of-line pieces;
+# at 3 a packet takes a fifth fewer instructions, for about 4 KB of flash
+# (docs/LEDGER.md, 2026-12-30). The rest of the image stays at "z".
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.cipher]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.universal-hash]
+opt-level = 3
+[profile.release.package.generic-array]
+opt-level = 3
+[profile.release.package.inout]
+opt-level = 3
+
+# A signed request is one P-256 verification, nearly all of it 32-bit limb
+# arithmetic that "z" leaves in calls: at "s" it takes 38 % fewer instructions
+# for about 1 KB. 3 gains 1 % more for 16 KB.
+[profile.release.package.p256]
+opt-level = "s"
+[profile.release.package.crypto-bigint]
+opt-level = "s"
+
+# The key exchange of every connection. "s" is both shorter to run (-8 %) and
+# smaller than "z" here; 3 would take 16 % off for 25 KB.
+[profile.release.package.curve25519-dalek]
+opt-level = "s"
+
 [profile.dev]
 debug = true
 opt-level = "z"
@@ -63,11 +99,11 @@ tokio = { version = "1", features = ["rt", "macros", "time"] }
 
 # Janus crates. Siblings by published version (see the workspace manifest);
 # this repo's own crates by path.
-rusty_esp_core = { version = "0.1.2", default-features = false, features = ["std"] }
-rusty_esp_mid-core = { version = "0.1.2", default-features = false, features = ["std"] }
+rusty_esp_core = { version = "0.1.6", default-features = false, features = ["std"] }
+rusty_esp_mid-core = { version = "0.1.5", default-features = false, features = ["std"] }
 # `allow-insecure-dev`: the XIAO on the bench has neither flash encryption nor
 # NVS encryption yet; the ledger says so. A shipping build drops this feature.
-rusty_esp_mid-esp = { version = "0.1.2", default-features = false, features = ["esp-idf", "allow-insecure-dev"] }
+rusty_esp_mid-esp = { version = "0.1.5", default-features = false, features = ["esp-idf", "allow-insecure-dev"] }
 rusty_esp_iroh-core = { path = "../../crates/rusty_esp_iroh-core", default-features = false, features = ["std"] }
 rusty_esp_iroh-host = { path = "../../crates/rusty_esp_iroh-host", default-features = false }
 rusty_esp_iroh-esp = { path = "../../crates/rusty_esp_iroh-esp", default-features = false, features = ["esp-idf"] }
