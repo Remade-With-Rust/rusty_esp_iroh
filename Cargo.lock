@@ -308,15 +308,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bs58"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
-dependencies = [
- "tinyvec",
-]
-
-[[package]]
 name = "bstr"
 version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -835,7 +826,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 3.0.4",
 ]
 
 [[package]]
@@ -1307,7 +1298,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3077,7 +3068,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3787,7 +3778,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3844,7 +3835,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3910,15 +3901,15 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rusty_esp_core"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb12b849e7dff56f2b29f05dadfa3254ceaf7c79de6ee9a13a953fb21a0cf4b1"
+checksum = "bd715e236bb1cbfd7f24fce018d5c0a180b73a892a28a1c06223895a3c0d5a18"
 
 [[package]]
 name = "rusty_esp_dsp"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f91657b7de450ebdcc4154c0f309d3468fd99211f185a44ce94dccc19a9b8d4"
+checksum = "998958264a7726c1cbceddccfbcb99cff1b709f1271df7a344411a2b948c7682"
 dependencies = [
  "libm",
  "rusty_esp_core",
@@ -3926,9 +3917,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_image-core"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f53810525d828fcfc28310b2e11f59f5bfe20b5cf1f09717d4b6c2584aaa4ad3"
+checksum = "86a8162f481332d0b53aec1d59e95a1625608955b9cda3d4e27f07537e267eb2"
 dependencies = [
  "embedded-hal 1.0.0",
  "rusty_esp_core",
@@ -3937,7 +3928,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rusty_esp_iroh-core",
  "rusty_esp_iroh-esp",
@@ -3945,7 +3936,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-bridge"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "env_logger",
  "log",
@@ -3962,7 +3953,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "postcard",
  "rusty_esp_core",
@@ -3974,7 +3965,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-esp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "embedded-storage",
  "embuild",
@@ -3989,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_iroh-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4014,13 +4005,12 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-core"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7eb04e6b44dfbef1fe98463248d690751bbbe1d44df20913624925e8b6d803d"
+checksum = "94be03c246143f8881dd2238e474a53f8bb2af3828a0faa875b4fbb079741373"
 dependencies = [
  "aes-gcm",
  "base64",
- "bs58",
  "ecdsa",
  "mid-signer",
  "mid-types",
@@ -4033,9 +4023,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_mid-esp"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cf059075a3e5bda6e6d47ff56e5bc88a998a722b8b913d1f9e27eb3331a4f16"
+checksum = "3fd47c900ece55ffbaab3eab02c6dbed00ffcd1bd7abb9e05c921a47f31ebcd9"
 dependencies = [
  "embuild",
  "esp-idf-svc",
@@ -4044,9 +4034,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_signal-core"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d56477a40493270d371ae16157f56c28a1d7c7920ccb80cb808d0ce395390ee4"
+checksum = "a1860c3c77ceee7f4498d9021f0e27243dc94dcf74b175c3847c5489c2dc9c3c"
 dependencies = [
  "chacha20poly1305",
  "hkdf",
@@ -4062,9 +4052,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_esp_video-core"
-version = "0.1.7"
+version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40fc50d25d5c66ae297fe6f9be0cd4b9008bd00e9a664fc670925a256a9c9ed8"
+checksum = "065cc800ce54db8b5f762b942d2835fe989ba77a1ca7e329ac433e40323db3a1"
 dependencies = [
  "rusty_esp_core",
  "rusty_esp_image-core",
@@ -4073,9 +4063,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264"
-version = "0.17.5"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "192dc1ceb7ec6ff1bcfff248de6c0331934377d87897cb5b956e550a5ad86723"
+checksum = "4ef074c5754773a86c4e749b6ee5149e337c06797a087d5d47aea97701482f9c"
 dependencies = [
  "rusty_h264-common",
  "rusty_h264-decoder",
@@ -4084,9 +4074,9 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264-common"
-version = "0.17.5"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40cdc7dcae8312e27e3d70f3a8cd946df57d65a4cbc54c7d26ddf1cb1f8715eb"
+checksum = "ebddfa2476fec476ab121ca86f91ccef53b5468c87240334dba50fb9336d6f11"
 dependencies = [
  "bytemuck",
  "once_cell",
@@ -4096,18 +4086,18 @@ dependencies = [
 
 [[package]]
 name = "rusty_h264-decoder"
-version = "0.17.5"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5630dd9ebe6fe96a3fd6d3848b04fad16d1dbe3df1d0c9536c50be795ffa7d37"
+checksum = "06cbe74e470565903843c02b80c414b659ce6cf2cf780a9f17989756d695684d"
 dependencies = [
  "rusty_h264-common",
 ]
 
 [[package]]
 name = "rusty_h264-encoder"
-version = "0.17.5"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6ad7c40ed5916f3943d9562b6b05c0a72ca9acc763f42c9273b59ac487d9297"
+checksum = "8624804c35dfd5e832a16fb68bde3794d2e21d92d22d4820f6d3d7c7daddb747"
 dependencies = [
  "rusty_h264-common",
 ]
@@ -4661,10 +4651,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5309,7 +5299,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
